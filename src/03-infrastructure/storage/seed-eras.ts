@@ -1,0 +1,78 @@
+// 시드 데이터: 8대 시대 정의
+
+import type { Era } from '../../01-domain/entities/Era';
+
+export const ERAS_SEED: Era[] = [
+  {
+    eraId: 'ERA_01_STONE',
+    eraNameKo: '석기시대',
+    eraNameEn: 'Stone Age',
+    chronologicalOrder: 1,
+    descriptionSummary: '구석기부터 신석기까지, 인류가 돌을 깨고 갈아 도구를 만들던 최초의 시대. 주먹도끼와 빗살무늬 토기, 농경의 시작.',
+    bgmTrackKey: 'bgm_stone_age',
+    ambientThemeToken: 'theme_cave_primal',
+  },
+  {
+    eraId: 'ERA_02_GOJOSEON',
+    eraNameKo: '고조선',
+    eraNameEn: 'Gojoseon',
+    chronologicalOrder: 2,
+    descriptionSummary: '단군왕검이 세운 최초의 국가. 비파형 동검과 청동 제기, 홍익인간 이념과 팔조법.',
+    bgmTrackKey: 'bgm_gojoseon',
+    ambientThemeToken: 'theme_bronze_altar',
+  },
+  {
+    eraId: 'ERA_03_THREE_KINGDOMS',
+    eraNameKo: '삼국시대와 가야',
+    eraNameEn: 'Three Kingdoms & Gaya',
+    chronologicalOrder: 3,
+    descriptionSummary: '고구려·백제·신라·가야의 치열한 경쟁과 찬란한 문화. 광개토대왕비, 금관, 가야 철기.',
+    bgmTrackKey: 'bgm_three_kingdoms',
+    ambientThemeToken: 'theme_fortress_gold',
+  },
+  {
+    eraId: 'ERA_04_LATER_THREE',
+    eraNameKo: '후삼국시대',
+    eraNameEn: 'Later Three Kingdoms',
+    chronologicalOrder: 4,
+    descriptionSummary: '신라 말기의 혼란 속 견훤의 후백제, 궁예의 태봉, 왕건의 고려 건국으로 이어지는 격변기.',
+    bgmTrackKey: 'bgm_later_three',
+    ambientThemeToken: 'theme_battle_command',
+  },
+  {
+    eraId: 'ERA_05_GORYEO',
+    eraNameKo: '고려시대',
+    eraNameEn: 'Goryeo Dynasty',
+    chronologicalOrder: 5,
+    descriptionSummary: '불교 문화의 꽃, 상감청자, 팔만대장경, 직지심체요절. 서희의 외교, 강감찬의 귀주대첩.',
+    bgmTrackKey: 'bgm_goryeo',
+    ambientThemeToken: 'theme_celadon_temple',
+  },
+  {
+    eraId: 'ERA_06_JOSEON',
+    eraNameKo: '조선시대',
+    eraNameEn: 'Joseon Dynasty',
+    chronologicalOrder: 6,
+    descriptionSummary: '훈민정음과 과학기구, 유교 통치의 전성기. 세종대왕, 이순신, 정조, 실학의 시대.',
+    bgmTrackKey: 'bgm_joseon',
+    ambientThemeToken: 'theme_palace_scholarly',
+  },
+  {
+    eraId: 'ERA_07_KOREAN_EMPIRE',
+    eraNameKo: '대한제국',
+    eraNameEn: 'Korean Empire',
+    chronologicalOrder: 7,
+    descriptionSummary: '고종의 대한제국 선포, 근대화의 시도, 헤이그 특사. 국권 수호를 위한 마지막 투쟁.',
+    bgmTrackKey: 'bgm_korean_empire',
+    ambientThemeToken: 'theme_modern_palace',
+  },
+  {
+    eraId: 'ERA_08_JAPANESE_OCC',
+    eraNameKo: '일제강점기',
+    eraNameEn: 'Japanese Occupation Period',
+    chronologicalOrder: 8,
+    descriptionSummary: '항일 독립운동의 역사. 3·1운동, 대한민국 임시정부, 봉오동·청산리 전투, 순국선열의 헌신.',
+    bgmTrackKey: 'bgm_independence',
+    ambientThemeToken: 'theme_secret_hq',
+  },
+];

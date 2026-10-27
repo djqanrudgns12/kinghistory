@@ -1,0 +1,179 @@
+/* ============================================================================
+   Obsidian Gold Design System Tokens
+   역사 방탈출: 황실 수장고의 비밀 (The Obsidian Vault)
+   
+   STRICT POLICY: No one-off colors, no arbitrary hex codes outside this file.
+   All visual properties MUST reference these semantic tokens.
+   ============================================================================ */
+
+:root {
+  /* ──────────────────────────────────────────────────────────────────────────
+     1. Core 5-Token Palette (Obsidian Gold Foundation)
+     ────────────────────────────────────────────────────────────────────────── */
+  --color-canvas: #0D0D0F;
+  --color-surface: #17171B;
+  --color-text-primary: #F4F0E8;
+  --color-action-primary: #B99A5E;
+  --color-accent: #64563D;
+
+  /* ──────────────────────────────────────────────────────────────────────────
+     2. Extended Semantic Surface & Text Tokens
+     ────────────────────────────────────────────────────────────────────────── */
+  --color-surface-elevated: #202026;
+  --color-surface-interactive: #26262E;
+  --color-text-muted: #A39E93;
+  --color-text-disabled: #5E5B54;
+  --color-text-on-gold: #0D0D0F;
+
+  /* ──────────────────────────────────────────────────────────────────────────
+     3. Semantic Border & Hairline Rules
+     ────────────────────────────────────────────────────────────────────────── */
+  --border-hairline-gold: 1px solid rgba(185, 154, 94, 0.24);
+  --border-subtle: 1px solid #2A2A32;
+  --border-focus-ring: 2px solid #B99A5E;
+
+  /* ──────────────────────────────────────────────────────────────────────────
+     4. Semantic Status Tokens (WCAG 2.2 AA + Always paired with icons)
+     ────────────────────────────────────────────────────────────────────────── */
+  --color-success: #4E9F6E;
+  --color-success-bg: rgba(78, 159, 110, 0.14);
+  --color-warning: #D49B35;
+  --color-warning-bg: rgba(212, 155, 53, 0.14);
+  --color-danger: #C8524B;
+  --color-danger-bg: rgba(200, 82, 75, 0.16);
+
+  /* ──────────────────────────────────────────────────────────────────────────
+     5. Typography System (Pretendard + 1.25 Modular Scale)
+     ────────────────────────────────────────────────────────────────────────── */
+  --font-sans: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  --text-xs: 0.64rem;
+  --text-sm: 0.8rem;
+  --text-base: 1.0rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.563rem;
+  --text-2xl: 1.953rem;
+  --text-3xl: 2.441rem;
+
+  /* ──────────────────────────────────────────────────────────────────────────
+     6. Geometry, Spacing Rhythm (8px base) & Elevation
+     ────────────────────────────────────────────────────────────────────────── */
+  --radius-component: 10px;
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-6: 48px;
+  --space-8: 64px;
+  --shadow-elevated: 0 16px 40px -8px rgba(5, 5, 7, 0.78), 0 0 0 1px rgba(185, 154, 94, 0.18);
+
+  /* ──────────────────────────────────────────────────────────────────────────
+     7. Restrained Motion System
+     ────────────────────────────────────────────────────────────────────────── */
+  --duration-fast: 180ms;
+  --duration-normal: 220ms;
+  --duration-slow: 260ms;
+  --ease-obsidian: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* ──────────────────────────────────────────────────────────────────────────
+     8. Z-Index Scale
+     ────────────────────────────────────────────────────────────────────────── */
+  --z-canvas: 1;
+  --z-hud: 10;
+  --z-drawer: 30;
+  --z-modal: 50;
+  --z-toast: 70;
+  --z-tooltip: 90;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-normal: 0ms;
+    --duration-slow: 0ms;
+  }
+}
+
+/* ============================================================================
+   Global Reset & Base Styles
+   ============================================================================ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+  scroll-behavior: smooth;
+  color-scheme: dark;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.6;
+  color: var(--color-text-primary);
+  background-color: var(--color-canvas);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Focus visible styles for keyboard navigation */
+:focus-visible {
+  outline: var(--border-focus-ring);
+  outline-offset: 2px;
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-canvas);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-accent);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-action-primary);
+}
+
+/* Selection color */
+::selection {
+  background-color: rgba(185, 154, 94, 0.3);
+  color: var(--color-text-primary);
+}
+
+/* ============================================================================
+   Utility Classes
+   ============================================================================ */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}

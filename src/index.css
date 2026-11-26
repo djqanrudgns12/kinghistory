@@ -1,14 +1,24 @@
 @import './04-presentation/styles/obsidian-gold-tokens.css';
 
-html, body {
+@font-face {
+  font-family: 'DungGeunMo';
+  src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.2/DungGeunMo.woff') format('woff');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+html,
+body {
   margin: 0;
   padding: 0;
   width: 100%;
   min-height: 100%;
-  background-color: var(--color-canvas);
+  background-color: #0b0b10;
   color: var(--color-text-primary);
   font-family: var(--font-sans);
   overflow-x: hidden;
+  image-rendering: pixelated;
 }
 
 #root {
@@ -18,4 +28,313 @@ html, body {
   padding: 0;
   display: flex;
   flex-direction: column;
+}
+
+/* ============================================================================
+   Minecraft Deepslate & Obsidian Block UI System
+   (텍스트·세계관은 황실 수장고 그대로, 외형은 3D 블록 베벨 & 도트 그리드 스타일)
+   ============================================================================ */
+
+.vault-bg {
+  position: relative;
+  background-color: #101016;
+  background-image:
+    radial-gradient(ellipse 80% 45% at 50% -5%, rgba(185, 154, 94, 0.14), transparent 65%),
+    linear-gradient(rgba(255, 255, 255, 0.03) 2px, transparent 2px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 2px, transparent 2px),
+    linear-gradient(rgba(0, 0, 0, 0.38) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.38) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px, 8px 8px, 8px 8px;
+}
+
+.font-serif-kr {
+  font-family: var(--font-pixel);
+  letter-spacing: 0.01em;
+}
+
+.font-cinzel {
+  font-family: var(--font-cinzel);
+}
+
+.font-pixel {
+  font-family: var(--font-pixel);
+}
+
+.gold-gradient-text {
+  background: linear-gradient(180deg, #fff0a8 0%, #e5be67 52%, #a87e33 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.85));
+}
+
+/* 3D Deepslate Stone-Brick Panel with Crisp Minecraft Pixel Bevel */
+.vault-panel,
+.vault-panel-ornate {
+  position: relative;
+  background-color: #1c1c24;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: 16px 16px;
+  border: 3px solid #09090d;
+  border-radius: 2px !important;
+  box-shadow:
+    inset 3px 3px 0 #383846,
+    inset -3px -3px 0 #101016,
+    0 0 0 1px rgba(200, 168, 107, 0.35),
+    0 12px 0 rgba(0, 0, 0, 0.55);
+}
+
+/* Gold Rivet Block Corners */
+.vault-panel-ornate {
+  position: relative;
+}
+.vault-panel-ornate::before,
+.vault-panel-ornate::after {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+  background-color: #c8a86b;
+  border: 2px solid #09090d;
+  box-shadow: inset 2px 2px 0 #f7e7ba;
+}
+.vault-panel-ornate::before {
+  top: 6px;
+  left: 6px;
+}
+.vault-panel-ornate::after {
+  bottom: 6px;
+  right: 6px;
+}
+
+/* Primary Gold-Plated Block Button (Minecraft Beveled Pushbutton) */
+.btn-imperial {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background-color: #c69f53;
+  background-image: linear-gradient(180deg, #d8b56c 0%, #b58d42 100%);
+  color: #11100d;
+  border: 2px solid #09090d;
+  border-radius: 2px !important;
+  font-family: var(--font-pixel);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  box-shadow:
+    inset 2px 2px 0 #faeaaf,
+    inset -2px -2px 0 #7a5b21,
+    0 4px 0 #09090d;
+  transition: transform 80ms steps(2), filter 80ms linear;
+}
+.btn-imperial:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 2px 2px 0 #fff6cf,
+    inset -2px -2px 0 #7a5b21,
+    0 5px 0 #09090d;
+}
+.btn-imperial:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow:
+    inset 2px 2px 0 #7a5b21,
+    inset -2px -2px 0 #faeaaf,
+    0 1px 0 #09090d;
+}
+.btn-imperial:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.5);
+}
+
+/* Secondary Stone-Slab Button (Classic Minecraft Stone Bevel) */
+.btn-obsidian {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background-color: #32323e;
+  color: #f0ece1;
+  border: 2px solid #09090d;
+  border-radius: 2px !important;
+  font-family: var(--font-pixel);
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow:
+    inset 2px 2px 0 #525264,
+    inset -2px -2px 0 #1b1b24,
+    0 3px 0 #09090d;
+  transition: background-color 80ms linear, transform 80ms steps(2);
+}
+.btn-obsidian:hover:not(:disabled) {
+  background-color: #3f3f4f;
+  border-color: #c8a86b;
+  color: #fff6dc;
+}
+.btn-obsidian:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 2px 2px 0 #1b1b24,
+    inset -2px -2px 0 #525264,
+    0 1px 0 #09090d;
+}
+
+/* Block Inventory / Option Selection Card */
+.select-card {
+  position: relative;
+  background-color: #21212b;
+  border: 2px solid #0d0d12;
+  border-radius: 2px !important;
+  cursor: pointer;
+  box-shadow:
+    inset 2px 2px 0 #363646,
+    inset -2px -2px 0 #131319;
+  transition: background-color 100ms linear, border-color 100ms linear, transform 80ms steps(2);
+}
+.select-card:hover {
+  background-color: #2b2b38;
+  border-color: #b99a5e;
+}
+.select-card.is-active {
+  background-color: #2d2820;
+  border-color: #f0cf7b;
+  box-shadow:
+    inset 2px 2px 0 rgba(250, 232, 172, 0.35),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.7),
+    0 0 0 1px #f0cf7b;
+}
+
+/* Stage World-Select Block Card */
+.stage-dossier {
+  position: relative;
+  background-color: #1e1e28;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.018) 1px, transparent 1px);
+  background-size: 12px 12px;
+  border: 2px solid #0a0a0f;
+  border-radius: 2px !important;
+  box-shadow:
+    inset 2px 2px 0 #373748,
+    inset -2px -2px 0 #121218,
+    0 4px 0 #09090d;
+  transition: transform 100ms steps(2), border-color 100ms linear;
+}
+.stage-dossier.is-unlocked {
+  cursor: pointer;
+}
+.stage-dossier.is-unlocked:hover {
+  transform: translateY(-2px);
+  border-color: #e8c582;
+  box-shadow:
+    inset 2px 2px 0 #4a4538,
+    inset -2px -2px 0 #151411,
+    0 6px 0 #09090d;
+}
+.stage-dossier.is-locked {
+  opacity: 0.46;
+  cursor: not-allowed;
+}
+
+/* Recessed Minecraft Inventory Slot */
+.mc-slot {
+  position: relative;
+  background-color: #181820;
+  border: 2px solid #09090d;
+  border-radius: 2px;
+  box-shadow:
+    inset 2px 2px 0 #0c0c11,
+    inset -2px -2px 0 #383848;
+}
+.mc-slot.is-selected {
+  border-color: #f7f3ea;
+  box-shadow:
+    0 0 0 2px #f7e7ba,
+    inset 2px 2px 0 #0c0c11,
+    inset -2px -2px 0 #4d4738;
+}
+
+/* Pixel Keycap */
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 5px;
+  font-family: var(--font-pixel);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #f7e7ba;
+  background-color: #262632;
+  border: 1.5px solid #09090d;
+  border-radius: 2px;
+  box-shadow:
+    inset 1px 1px 0 #49495e,
+    0 2px 0 #09090d;
+  line-height: 1;
+}
+
+/* Modal Entrance Animation */
+@keyframes vaultBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes vaultModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.vault-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 6, 10, 0.82);
+  backdrop-filter: blur(4px);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 100;
+  padding: 20px;
+  animation: vaultBackdropIn 120ms linear;
+}
+
+.vault-modal-panel {
+  animation: vaultModalIn 140ms steps(4);
+}
+
+/* Recessed Block Input Field */
+.vault-input {
+  width: 100%;
+  padding: 11px 14px;
+  background: #101016;
+  border: 2px solid #09090d;
+  border-radius: 2px;
+  color: #f4f0e8;
+  font-family: var(--font-pixel);
+  font-size: 0.96rem;
+  outline: none;
+  box-shadow:
+    inset 3px 3px 0 #07070a,
+    inset -2px -2px 0 #323240;
+}
+.vault-input:focus {
+  border-color: #e5be67;
 }

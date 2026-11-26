@@ -6,25 +6,45 @@ import { db } from './DexieDatabase';
 
 export class LocalProgressRepository implements IProgressRepository {
   async saveSession(session: PlayerCharacter): Promise<void> {
-    session.updatedAt = Date.now();
-    await db.progress.put(session);
+    try {
+      session.updatedAt = Date.now();
+      await db.progress.put(session);
+    } catch {
+      // IndexedDB 잠금 또는 브라우저 제한 시에도 게임 진행이 막히지 않도록 무시
+    }
   }
 
   async loadSession(sessionId: string): Promise<PlayerCharacter | null> {
-    const record = await db.progress.get(sessionId);
-    return record ?? null;
+    try {
+      const record = await db.progress.get(sessionId);
+      return record ?? null;
+    } catch {
+      return null;
+    }
   }
 
   async getLatestSession(): Promise<PlayerCharacter | null> {
-    const records = await db.progress.orderBy('updatedAt').reverse().first();
-    return records ?? null;
+    try {
+      const records = await db.progress.orderBy('updatedAt').reverse().first();
+      return records ?? null;
+    } catch {
+      return null;
+    }
   }
 
   async deleteSession(sessionId: string): Promise<void> {
-    await db.progress.delete(sessionId);
+    try {
+      await db.progress.delete(sessionId);
+    } catch {
+      // 무시
+    }
   }
 
   async getAllSessions(): Promise<PlayerCharacter[]> {
-    return db.progress.orderBy('updatedAt').reverse().toArray();
+    try {
+      return await db.progress.orderBy('updatedAt').reverse().toArray();
+    } catch {
+      return [];
+    }
   }
 }

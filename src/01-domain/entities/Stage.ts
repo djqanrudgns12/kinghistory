@@ -33,6 +33,6 @@ export const STAGE_IDS = {
 
 export type StageId = typeof STAGE_IDS[keyof typeof STAGE_IDS];
 
-export const DEFAULT_MAP_WIDTH = 24.00;
-export const DEFAULT_MAP_HEIGHT = 18.00;
-export const DEFAULT_MIN_DISTANCE = 5.00;
+export const DEFAULT_MAP_WIDTH = 240.00;
+export const DEFAULT_MAP_HEIGHT = 170.00;
+export const DEFAULT_MIN_DISTANCE = 15.00;

@@ -1,4 +1,4 @@
-// 스테이지 클리어 뷰 (탈출 성공 팡파르, 획득 유물 요약, 다음 시대 진입)
+// 스테이지 클리어 뷰 — 황실 흑요석 수장고 봉인 해제 기록장
 
 import { useGameStore } from '../../02-application/stores/useGameStore';
 
@@ -10,124 +10,137 @@ export function StageClearView() {
 
   if (!currentStage || !session) return null;
 
-  const isFinalStage = currentStage.stageNumber === 10;
+  const isFinalStage = true;
 
   return (
     <div
+      className="vault-bg"
       style={{
         minHeight: '100vh',
-        backgroundColor: '#0D0D0F',
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',
-        padding: '24px',
-        color: '#F4F0E8',
+        padding: '28px 20px',
       }}
     >
       <div
+        className="vault-panel-ornate vault-fade-in"
         style={{
           width: '100%',
-          maxWidth: '640px',
-          backgroundColor: '#17171B',
-          borderRadius: '14px',
-          border: '2px solid #B99A5E',
-          boxShadow: '0 0 50px rgba(185, 154, 94, 0.4)',
-          padding: '36px',
+          maxWidth: '620px',
+          padding: '44px 40px',
           textAlign: 'center',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: '20px',
+          gap: '22px',
         }}
       >
-        <div style={{ fontSize: '3.5rem' }}>🏆</div>
-        <span
-          style={{
-            fontSize: '0.8rem',
-            padding: '4px 12px',
-            backgroundColor: 'rgba(185, 154, 94, 0.2)',
-            color: '#B99A5E',
-            borderRadius: '20px',
-            fontWeight: 700,
-          }}
-        >
-          STAGE {String(currentStage.stageNumber).padStart(2, '0')} CLEAR
-        </span>
-
-        <h1 style={{ fontSize: '1.8rem', fontWeight: 800 }}>
-          {currentStage.stageTitle}
-          <br />
-          <span style={{ color: '#7FD8A2' }}>탈출에 성공했습니다!</span>
-        </h1>
-
+        {/* 황실 월계수·성광 인장 SVG */}
         <div
           style={{
-            backgroundColor: '#202026',
-            borderRadius: '8px',
-            padding: '18px 24px',
-            width: '100%',
-            boxSizing: 'border-box',
-            textAlign: 'left',
-            fontSize: '0.92rem',
-            lineHeight: 1.6,
+            width: '68px',
+            height: '68px',
+            borderRadius: '50%',
+            background: 'radial-gradient(circle, rgba(200, 168, 107, 0.22) 0%, rgba(16, 16, 22, 0.95) 75%)',
+            border: '1.5px solid rgba(200, 168, 107, 0.6)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 0 32px rgba(200, 168, 107, 0.24)',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-            <span style={{ color: '#A39E93' }}>시대 제단 10슬롯 봉안:</span>
-            <strong style={{ color: '#7FD8A2' }}>10 / 10 완벽 복원</strong>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-            <span style={{ color: '#A39E93' }}>탈출 열쇠 인양:</span>
-            <strong style={{ color: '#7FD8A2' }}>획득 완료</strong>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span style={{ color: '#A39E93' }}>도감 등록 유물:</span>
-            <strong style={{ color: '#E8C582' }}>{session.collectedObjectIds.length} / 150 개</strong>
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#E8C582" strokeWidth="1.7">
+            <polygon points="12 2 15.1 8.4 22 9.3 17 14.2 18.2 21 12 17.7 5.8 21 7 14.2 2 9.3 8.9 8.4 12 2" />
+          </svg>
+        </div>
+
+        <span
+          className="font-cinzel tabular-nums"
+          style={{
+            fontSize: '0.76rem',
+            padding: '4px 14px',
+            backgroundColor: 'rgba(200, 168, 107, 0.14)',
+            border: '1px solid rgba(200, 168, 107, 0.36)',
+            color: '#E8C582',
+            borderRadius: '4px',
+            fontWeight: 700,
+            letterSpacing: '0.18em',
+          }}
+        >
+          GATE {String(currentStage.stageNumber).padStart(2, '0')} · RESTORATION COMPLETE
+        </span>
+
+        <div>
+          <h1
+            className="font-serif-kr"
+            style={{ margin: 0, fontSize: '1.9rem', fontWeight: 800, lineHeight: 1.35, color: '#F5F1E8' }}
+          >
+            {currentStage.stageTitle}
+          </h1>
+          <div
+            className="font-serif-kr"
+            style={{ marginTop: '6px', fontSize: '1.15rem', fontWeight: 700, color: '#7FD8A2' }}
+          >
+            시공간 봉인 복원 및 탈출 완료
           </div>
         </div>
 
-        <p style={{ fontSize: '0.88rem', color: '#A39E93', lineHeight: 1.5 }}>
-          시공간의 균열이 닫히고 다음 시대의 황실 수장고 문이 열렸습니다.
-          <br />
-          역사의 진정한 수호자가 되기 위해 계속해서 나아가세요!
+        <div className="vault-divider" />
+
+        <div
+          style={{
+            backgroundColor: 'rgba(14, 14, 20, 0.85)',
+            border: '1px solid rgba(185, 154, 94, 0.24)',
+            borderRadius: '8px',
+            padding: '18px 22px',
+            width: '100%',
+            boxSizing: 'border-box',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+            fontSize: '0.9rem',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ color: '#9E988C' }}>시대 대제단 10슬롯 봉안</span>
+            <strong className="tabular-nums" style={{ color: '#7FD8A2' }}>
+              10 / 10 완벽 복원
+            </strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ color: '#9E988C' }}>제12밀실 봉인 열쇠 인양</span>
+            <strong style={{ color: '#7FD8A2' }}>해금 완료</strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ color: '#9E988C' }}>황실 도감 누적 감정 유물</span>
+            <strong className="tabular-nums" style={{ color: '#E8C582' }}>
+              {session.collectedObjectIds.length} / 150 종
+            </strong>
+          </div>
+        </div>
+
+        <p style={{ margin: 0, fontSize: '0.88rem', color: '#A69F92', lineHeight: 1.65 }}>
+          황실 수장고의 모든 봉인을 해제하고 유물 복원을 완수하여 대정문으로 탈출했습니다!
         </p>
 
-        <div style={{ display: 'flex', gap: '14px', width: '100%', marginTop: '10px' }}>
+        <div style={{ display: 'flex', gap: '12px', width: '100%', marginTop: '6px' }}>
           <button
             type="button"
+            className="btn-obsidian"
             onClick={() => setAppView('LOBBY')}
-            style={{
-              flex: 1,
-              padding: '14px',
-              backgroundColor: '#202028',
-              border: '1px solid #33333F',
-              borderRadius: '8px',
-              color: '#A39E93',
-              fontSize: '0.95rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
+            style={{ flex: 1, justifyContent: 'center', padding: '13px 16px' }}
           >
-            로비로 이동
+            수장고 로비
           </button>
 
           <button
             type="button"
+            className="btn-imperial"
             onClick={nextStage}
-            style={{
-              flex: 2,
-              padding: '14px',
-              backgroundColor: '#B99A5E',
-              color: '#0D0D0F',
-              border: 'none',
-              borderRadius: '8px',
-              fontSize: '1rem',
-              fontWeight: 800,
-              cursor: 'pointer',
-              boxShadow: '0 0 25px rgba(185, 154, 94, 0.45)',
-            }}
+            style={{ flex: 2, padding: '13px 20px' }}
           >
-            {isFinalStage ? '최종 에필로그 보기 👑' : '다음 시대로 진입하기 ▶'}
+            {isFinalStage ? '최종 수호 인증서 열람' : '다음 시대 관문 진입'}
           </button>
         </div>
       </div>

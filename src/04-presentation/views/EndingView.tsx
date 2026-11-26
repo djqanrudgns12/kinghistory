@@ -1,11 +1,12 @@
-// 최종 엔딩 에필로그 뷰 (10대 관문 올클리어, 황실 수장고 수호 인증서)
+// 최종 엔딩 에필로그 뷰 — 황실 흑요석 수장고 수호 인증서
 
 import { useGameStore } from '../../02-application/stores/useGameStore';
+import { getDifficultyConfig } from '../../01-domain/entities/PlayerCharacter';
 
 export function EndingView() {
   const session = useGameStore((s) => s.session);
   const setAppView = useGameStore((s) => s.setAppView);
-  const selectStage = useGameStore((s) => s.selectStage);
+  const restartUnifiedRun = useGameStore((s) => s.restartUnifiedRun);
 
   if (!session) return null;
 
@@ -15,143 +16,164 @@ export function EndingView() {
 
   return (
     <div
+      className="vault-bg"
       style={{
         minHeight: '100vh',
-        backgroundColor: '#0D0D0F',
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',
-        padding: '30px 20px',
-        color: '#F4F0E8',
+        padding: '32px 20px',
       }}
     >
       <div
+        className="vault-panel-ornate vault-fade-in"
         style={{
           width: '100%',
           maxWidth: '720px',
-          backgroundColor: '#17171B',
-          borderRadius: '16px',
-          border: '2.5px solid #B99A5E',
-          boxShadow: '0 0 70px rgba(185, 154, 94, 0.45)',
-          padding: '40px',
+          padding: '46px 44px',
           textAlign: 'center',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: '24px',
+          gap: '22px',
         }}
       >
-        <div style={{ fontSize: '4rem' }}>👑</div>
+        {/* 황실 금관 문장 SVG */}
         <div
           style={{
-            fontSize: '0.82rem',
-            padding: '4px 14px',
-            backgroundColor: 'rgba(185, 154, 94, 0.2)',
-            color: '#B99A5E',
-            borderRadius: '20px',
-            fontWeight: 800,
-            letterSpacing: '1px',
+            width: '74px',
+            height: '74px',
+            borderRadius: '50%',
+            background: 'radial-gradient(circle, rgba(223, 184, 96, 0.25) 0%, rgba(16, 16, 22, 0.96) 75%)',
+            border: '1.5px solid #C8A86B',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 0 38px rgba(200, 168, 107, 0.28)',
           }}
         >
-          THE OBSIDIAN VAULT · GRAND FINALE
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#F3DFA2" strokeWidth="1.7">
+            <path d="M3 18h18l-2-10-4.5 4L12 5 9.5 12 5 8 3 18Z" />
+            <line x1="3" y1="21" x2="21" y2="21" />
+          </svg>
         </div>
 
-        <h1 style={{ fontSize: '2.2rem', fontWeight: 900, lineHeight: 1.3 }}>
-          황실 수장고의 비밀을 밝혀낸
+        <div
+          className="font-cinzel"
+          style={{
+            fontSize: '0.76rem',
+            padding: '4px 16px',
+            backgroundColor: 'rgba(200, 168, 107, 0.14)',
+            border: '1px solid rgba(200, 168, 107, 0.4)',
+            color: '#E8C582',
+            borderRadius: '4px',
+            fontWeight: 700,
+            letterSpacing: '0.2em',
+          }}
+        >
+          ROYAL OBSIDIAN ARCHIVE · GRAND FINALE
+        </div>
+
+        <h1
+          className="font-serif-kr"
+          style={{ margin: 0, fontSize: '2.05rem', fontWeight: 800, lineHeight: 1.38 }}
+        >
+          황실 수장고의 모든 봉인을 복원한
           <br />
-          <span style={{ color: '#B99A5E' }}>진정한 역사의 수호자여!</span>
+          <span className="vault-gold-text">오천 년 역사의 수호자</span>
         </h1>
 
-        <p style={{ fontSize: '0.98rem', color: '#D4CFC5', lineHeight: 1.7, maxWidth: '600px' }}>
-          석기시대의 어두운 동굴에서 시작하여, 단군의 개천과 삼국의 용맹, 고려의 비색과 조선의 지혜, 대한제국의 기개와 일제강점기의 숭고한 희생까지...
-          <br />
-          그대는 10대 관문의 시험을 모두 통과하고 뒤엉켰던 5천 년의 시공간 질서를 완벽히 회복하였습니다.
+        <p style={{ margin: 0, fontSize: '0.94rem', color: '#CFC9BD', lineHeight: 1.75, maxWidth: '580px' }}>
+          선사시대의 석기부터 단군의 개천, 삼국의 기상, 고려의 비색, 조선의 학문, 대한제국과 독립운동의 숭고한 정신까지 — 10대 시대 전시관이 하나로 연결된 통합 대미궁을 모두 돌파하여 역사의 연대기를 온전히 되찾았습니다.
         </p>
 
-        {/* 황실 수호 인증서 카드 */}
+        {/* 황실 역사 수호 인증서 */}
         <div
           style={{
             width: '100%',
-            backgroundColor: '#202028',
-            borderRadius: '10px',
-            border: '1.5px solid #D49B35',
-            padding: '24px',
+            backgroundColor: 'rgba(13, 13, 19, 0.9)',
+            borderRadius: '8px',
+            border: '1px solid rgba(200, 168, 107, 0.45)',
+            padding: '24px 28px',
             boxSizing: 'border-box',
             textAlign: 'left',
             display: 'flex',
             flexDirection: 'column',
-            gap: '12px',
+            gap: '14px',
           }}
         >
-          <div style={{ textAlign: 'center', fontSize: '1.1rem', fontWeight: 700, color: '#E8C582', borderBottom: '1px solid rgba(212, 155, 53, 0.3)', paddingBottom: '8px' }}>
-            📜 황실 역사 수호 인증서
+          <div
+            className="font-serif-kr"
+            style={{
+              textAlign: 'center',
+              fontSize: '1.05rem',
+              fontWeight: 700,
+              color: '#E8C582',
+              borderBottom: '1px solid rgba(200, 168, 107, 0.25)',
+              paddingBottom: '10px',
+              letterSpacing: '0.04em',
+            }}
+          >
+            ◆ 황실 역사 수장고 수호 인증서 ◆
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '0.9rem' }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '12px 18px',
+              fontSize: '0.88rem',
+            }}
+          >
             <div>
-              <span style={{ color: '#A39E93' }}>수호자 성명: </span>
-              <strong>{session.learnerName}</strong>
+              <span style={{ color: '#9E988C' }}>수호자 성명 · </span>
+              <strong style={{ color: '#F5F1E8' }}>{session.learnerName}</strong>
             </div>
             <div>
-              <span style={{ color: '#A39E93' }}>도전 난이도: </span>
-              <strong style={{ color: session.difficulty === 'CHALLENGE' ? '#ECA39D' : '#7FD8A2' }}>
-                {session.difficulty === 'CHALLENGE' ? '도전 수장고 모드 (완전 정복)' : '일반 학습 모드'}
+              <span style={{ color: '#9E988C' }}>탐사 규율 · </span>
+              <strong style={{ color: getDifficultyConfig(session.difficulty).color }}>
+                {getDifficultyConfig(session.difficulty).label} 모드 ({getDifficultyConfig(session.difficulty).badge})
               </strong>
             </div>
             <div>
-              <span style={{ color: '#A39E93' }}>클리어 관문: </span>
-              <strong style={{ color: '#7FD8A2' }}>10 / 10 전 관문 돌파</strong>
+              <span style={{ color: '#9E988C' }}>통합 대제단 복원 · </span>
+              <strong className="tabular-nums" style={{ color: '#7FD8A2' }}>
+                10대 시대 전 구역 완수
+              </strong>
             </div>
             <div>
-              <span style={{ color: '#A39E93' }}>수장고 리셋 횟수: </span>
-              <strong>{session.resetCount} 회</strong>
+              <span style={{ color: '#9E988C' }}>봉인 발동 횟수 · </span>
+              <strong className="tabular-nums">{session.resetCount} 회</strong>
             </div>
             <div>
-              <span style={{ color: '#A39E93' }}>역사 퀴즈 정답률: </span>
-              <strong style={{ color: '#E8C582' }}>{accuracy}% ({correctQuizzes}/{totalQuizzes}문항)</strong>
+              <span style={{ color: '#9E988C' }}>사료 감정 정확도 · </span>
+              <strong className="tabular-nums" style={{ color: '#E8C582' }}>
+                {accuracy}% ({correctQuizzes}/{totalQuizzes})
+              </strong>
             </div>
             <div>
-              <span style={{ color: '#A39E93' }}>수집 유물 도감: </span>
-              <strong>{session.collectedObjectIds.length} / 150 종</strong>
+              <span style={{ color: '#9E988C' }}>도감 보존 유물 · </span>
+              <strong className="tabular-nums">{session.collectedObjectIds.length} / 150 종</strong>
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '14px', width: '100%', marginTop: '8px' }}>
+        <div style={{ display: 'flex', gap: '12px', width: '100%', marginTop: '6px' }}>
           <button
             type="button"
+            className="btn-obsidian"
             onClick={() => setAppView('LOBBY')}
-            style={{
-              flex: 1,
-              padding: '14px',
-              backgroundColor: '#202028',
-              border: '1px solid #33333F',
-              borderRadius: '8px',
-              color: '#F4F0E8',
-              fontSize: '1rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
+            style={{ flex: 1, justifyContent: 'center', padding: '13px 18px' }}
           >
-            메인 로비로 이동
+            메인 로비로 복귀
           </button>
           <button
             type="button"
-            onClick={() => selectStage(1)}
-            style={{
-              flex: 1,
-              padding: '14px',
-              backgroundColor: '#B99A5E',
-              color: '#0D0D0F',
-              border: 'none',
-              borderRadius: '8px',
-              fontSize: '1rem',
-              fontWeight: 800,
-              cursor: 'pointer',
-              boxShadow: '0 0 25px rgba(185, 154, 94, 0.45)',
-            }}
+            className="btn-imperial"
+            onClick={() => restartUnifiedRun()}
+            style={{ flex: 1, padding: '13px 18px' }}
           >
-            Stage 01부터 다시 플레이
+            통합 대미궁 다시 탐사하기
           </button>
         </div>
       </div>

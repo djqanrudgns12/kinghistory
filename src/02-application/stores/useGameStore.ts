@@ -1,12 +1,28 @@
-// Zustand 게임 상태 관리 머신 (HFSM: 로비, 인게임, 모달, 도감, 엔딩)
+// Zustand 게임 상태 관리 머신 (HFSM: 로비, 인게임, 비대칭 방 수색, 열쇠 잠금 출구방, 모달, 도감, 엔딩)
 
 import { create } from 'zustand';
-import type { PlayerCharacter, CharacterGender, GameDifficulty } from '../../01-domain/entities/PlayerCharacter';
-import { createNewSession } from '../../01-domain/entities/PlayerCharacter';
+import type {
+  PlayerCharacter,
+  CharacterGender,
+  GameDifficulty,
+} from '../../01-domain/entities/PlayerCharacter';
+import {
+  createNewSession,
+  getDifficultyConfig,
+  normalizeDifficulty,
+} from '../../01-domain/entities/PlayerCharacter';
+import type { CharacterOutfit } from '../../01-domain/entities/CharacterOutfit';
+import {
+  DEFAULT_CHARACTER_OUTFIT,
+  getRandomCharacterOutfit,
+  resolveCharacterOutfit,
+} from '../../01-domain/entities/CharacterOutfit';
 import type { Stage } from '../../01-domain/entities/Stage';
 import type { HistoricalObject } from '../../01-domain/entities/HistoricalObject';
+import { getMaskedHistoricalTitle } from '../../01-domain/entities/HistoricalObject';
 import type { Quiz } from '../../01-domain/entities/Quiz';
 import type { CraftingRecipe, CraftingMaterial } from '../../01-domain/entities/CraftingRecipe';
+import { getRecipeScrollName } from '../../01-domain/entities/CraftingRecipe';
 import { Coordinate2D } from '../../01-domain/value-objects/Coordinate2D';
 
 import { STAGES_SEED } from '../../03-infrastructure/storage/seed-stages';
@@ -18,35 +34,294 @@ import {
 } from '../../03-infrastructure/storage/seed-objects';
 import { LocalProgressRepository } from '../../03-infrastructure/database/LocalProgressRepository';
 
-import { spawnStageObjectsUseCase, type RoomLayout, type PlacedRoomObject } from '../use-cases/SpawnStageObjectsUseCase';
+import {
+  spawnStageObjectsUseCase,
+  distanceToRectMeters,
+  isPlayerNearWorkbench,
+  isPlayerNearAltar,
+  findNearbyLabCounter,
+  getBlockDisplayName,
+  getBlockShardReward,
+  type RoomLayout,
+  type PlacedRoomObject,
+  type SchoolFurniture,
+  type RecipeScrollData,
+  type BlockVariant,
+} from '../use-cases/SpawnStageObjectsUseCase';
+import {
+  findLabExperiment,
+  type LabReagentId,
+  type LabExperimentOutcome,
+} from '../../01-domain/entities/LabExperiment';
 import { solveQuizUseCase, type SolveQuizResult } from '../use-cases/SolveQuizUseCase';
 import { craftKeyToolUseCase, type CraftResult } from '../use-cases/CraftKeyToolUseCase';
-import { verifyAltarSlotsUseCase, type AltarVerificationResult } from '../use-cases/VerifyAltarSlotsUseCase';
+import {
+  verifyAltarSlotsUseCase,
+  type AltarVerificationResult,
+} from '../use-cases/VerifyAltarSlotsUseCase';
+import {
+  buildMonsterNavGrid,
+  collectSafeLanternPositions,
+  createInitialGlitchMonster,
+  stepGlitchMonster,
+  type GlitchMonsterState,
+  type MonsterNavGrid,
+  type NoiseEvent,
+} from '../use-cases/GlitchMonsterAI';
+import {
+  soundService,
+  BGM_TRACKS,
+  type BgmTrackId,
+} from '../../04-presentation/audio/SoundService';
 
 const progressRepo = new LocalProgressRepository();
+let lastLowArchHintAt = 0;
+let cachedMonsterNavGrid: MonsterNavGrid | null = null;
+let cachedMonsterNavUnlocked = false;
+let lastGlitchPulseSoundAt = 0;
+let lastPlayerSample: { x: number; y: number; at: number } | null = null;
+let latestNoiseEvent: NoiseEvent | null = null;
+let lastNoiseToastAt = 0;
+
+function isPlayerUnderLowArch(
+  pos: Coordinate2D,
+  roomLayout: RoomLayout | null,
+  radius = 0.36
+): boolean {
+  if (!roomLayout?.walls) return false;
+  for (const w of roomLayout.walls) {
+    if (w.kind !== 'LOW_ARCH') continue;
+    const closestX = Math.max(w.x, Math.min(pos.x, w.x + w.w));
+    const closestY = Math.max(w.y, Math.min(pos.y, w.y + w.h));
+    const dx = pos.x - closestX;
+    const dy = pos.y - closestY;
+    if (dx * dx + dy * dy < radius * radius) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export type AppView = 'LOBBY' | 'GAME' | 'ENCYCLOPEDIA' | 'STAGE_CLEAR' | 'ENDING';
-export type ModalType = 'NONE' | 'QUIZ' | 'WORKBENCH' | 'ALTAR' | 'INVENTORY' | 'HELP' | 'RESET_ALERT';
+export type CameraMode = 'FIRST_PERSON' | 'TOP_DOWN';
+export type PlayerMotionState = 'IDLE' | 'WALK' | 'SPRINT' | 'CROUCH' | 'JUMP' | 'DASH';
+export type InteractMotionKind = 'SEARCH' | 'PICKUP' | 'UNLOCK' | 'CRAFT' | null;
+
+export type ModalType =
+  | 'NONE'
+  | 'QUIZ'
+  | 'WORKBENCH'
+  | 'ALTAR'
+  | 'INVENTORY'
+  | 'HELP'
+  | 'RESET_ALERT'
+  | 'LIBRARY_BOOK'
+  | 'FURNITURE_INSPECT'
+  | 'NARROW_GAP'
+  | 'WARDROBE'
+  | 'GAME_OVER';
+
+export type { GlitchMonsterState };
+
+export function yawToCardinal(yaw: number): 'UP' | 'DOWN' | 'LEFT' | 'RIGHT' {
+  const a = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+  if (a >= -Math.PI * 0.25 && a <= Math.PI * 0.25) return 'RIGHT';
+  if (a > Math.PI * 0.25 && a < Math.PI * 0.75) return 'DOWN';
+  if (a >= -Math.PI * 0.75 && a < -Math.PI * 0.25) return 'UP';
+  return 'LEFT';
+}
+
+export function cardinalToYaw(facing: 'UP' | 'DOWN' | 'LEFT' | 'RIGHT'): number {
+  if (facing === 'RIGHT') return 0;
+  if (facing === 'DOWN') return Math.PI / 2;
+  if (facing === 'LEFT') return Math.PI;
+  return -Math.PI / 2;
+}
+
+function cloneSession(s: PlayerCharacter): PlayerCharacter {
+  return {
+    ...s,
+    outfit: resolveCharacterOutfit(s.outfit),
+    inventory: s.inventory.map((item) => ({ ...item })),
+    quizLogs: s.quizLogs.map((log) => ({ ...log })),
+    collectedObjectIds: [...s.collectedObjectIds],
+    updatedAt: Date.now(),
+  };
+}
+
+function computeNearbyInteractive(
+  pos: Coordinate2D,
+  roomLayout: RoomLayout,
+  isExitRoomUnlocked: boolean,
+  cameraMode: CameraMode = 'TOP_DOWN',
+  playerYaw = -Math.PI / 2,
+  litBrazierIds: string[] = []
+): PlacedRoomObject | null {
+  let nearest: PlacedRoomObject | null = null;
+  let bestScore = 9999;
+  const fwdX = Math.cos(playerYaw);
+  const fwdY = Math.sin(playerYaw);
+
+  for (const obj of roomLayout.placedObjects) {
+    if (obj.isCollected) continue;
+    if (obj.type === 'LOCKED_DOOR' && isExitRoomUnlocked) continue;
+    if (obj.type === 'EXIT_GATE' && !isExitRoomUnlocked) continue;
+
+    const d = obj.bounds
+      ? distanceToRectMeters(pos.x, pos.y, obj.bounds.x, obj.bounds.y, obj.bounds.w, obj.bounds.h)
+      : pos.distanceTo(obj.position);
+
+    // 바닥 은닉 아이템은 5.2m 이내 접근 시 발견 상태로 전환
+    if (d <= 5.2 && !obj.isDiscovered && obj.type !== 'FURNITURE') {
+      obj.isDiscovered = true;
+    }
+
+    const baseInteractDist =
+      cameraMode === 'FIRST_PERSON'
+        ? obj.interactionDistanceMeters + 0.45
+        : obj.interactionDistanceMeters;
+
+    const effectiveMaxDist =
+      obj.type === 'HISTORICAL_OBJECT' ||
+      obj.type === 'CRAFTING_MATERIAL' ||
+      obj.type === 'CRAFTING_RECIPE' ||
+      obj.type === 'MINEABLE_RUBBLE' ||
+      obj.type === 'BRAZIER' ||
+      obj.type === 'WARDROBE' ||
+      obj.type === 'LANTERN_POST' ||
+      obj.type === 'AIRBORNE_CACHE'
+        ? Math.max(baseInteractDist, 2.85)
+        : Math.max(baseInteractDist, 2.35);
+
+    if (d <= effectiveMaxDist) {
+      let priorityPenalty = 0;
+      if (obj.type === 'WARDROBE') {
+        // 긴급 은신 옷장은 괴물 추격 중 즉각 숨을 수 있도록 높은 우선순위 부여
+        priorityPenalty = -3.2;
+      } else if (
+        obj.type === 'CRAFTING_MATERIAL' ||
+        obj.type === 'CRAFTING_RECIPE' ||
+        obj.type === 'HISTORICAL_OBJECT' ||
+        obj.type === 'AIRBORNE_CACHE'
+      ) {
+        // 바닥 아이템·봉인 광석·공중 은닉함이 주변 빈 가구에 가려지지 않도록 최우선 타겟팅
+        priorityPenalty = -3.8;
+      } else if (obj.type === 'MINEABLE_RUBBLE') {
+        priorityPenalty = -2.2;
+      } else if (obj.type === 'LANTERN_POST') {
+        priorityPenalty = 1.4;
+      } else if (obj.type === 'BRAZIER') {
+        priorityPenalty = litBrazierIds.includes(obj.id) ? 6.0 : -2.1;
+      } else if (obj.type === 'GROUND_SPIKE' || obj.type === 'CEILING_RUNE') {
+        priorityPenalty = 4.5;
+      } else if (
+        obj.type === 'WORKBENCH' ||
+        obj.type === 'ALTAR' ||
+        obj.type === 'NARROW_GAP' ||
+        obj.type === 'BOOKSHELF' ||
+        obj.type === 'LOCKED_DOOR' ||
+        obj.type === 'EXIT_GATE'
+      ) {
+        priorityPenalty = -2.4;
+      } else if (obj.type === 'FURNITURE') {
+        const furn = roomLayout.allFurniture.find((f) => f.id === obj.id);
+        const alreadyCleared =
+          furn && furn.isSearched && (!furn.hiddenPayload || furn.hiddenPayload.isCollected);
+        if (furn?.type === 'LAB_COUNTER') {
+          // 과학 실험대는 하단 수색 완료 후에도 언제든 상판 실험이 가능하도록 우선 타겟팅 유지
+          priorityPenalty = alreadyCleared ? -0.4 : -1.4;
+        } else if (alreadyCleared) {
+          priorityPenalty = 12;
+        } else if (furn && !furn.isContainer) {
+          priorityPenalty = 1.0;
+        }
+      }
+
+      // 1인칭 시점에서는 플레이어가 바라보는 정면 시야각 대상을 우선 선택
+      if (cameraMode === 'FIRST_PERSON') {
+        const targetX = obj.bounds
+          ? Math.max(obj.bounds.x, Math.min(pos.x + fwdX * 1.5, obj.bounds.x + obj.bounds.w))
+          : obj.position.x;
+        const targetY = obj.bounds
+          ? Math.max(obj.bounds.y, Math.min(pos.y + fwdY * 1.5, obj.bounds.y + obj.bounds.h))
+          : obj.position.y;
+        const vx = targetX - pos.x;
+        const vy = targetY - pos.y;
+        const vLen = Math.hypot(vx, vy);
+        if (vLen > 0.15) {
+          const dot = (vx / vLen) * fwdX + (vy / vLen) * fwdY;
+          if (dot > 0.65) {
+            priorityPenalty -= 1.8;
+          } else if (dot > 0.25) {
+            priorityPenalty -= 0.7;
+          } else if (dot < -0.25 && d > 0.8) {
+            priorityPenalty += 4.2;
+          }
+        }
+      }
+
+      const score = d + priorityPenalty;
+      if (score < bestScore) {
+        bestScore = score;
+        nearest = obj;
+      }
+    }
+  }
+
+  return nearest;
+}
 
 export interface GameState {
   // 뷰 및 모달
   currentView: AppView;
   activeModal: ModalType;
   notificationMessage: string | null;
+  isMapExpanded: boolean;
+  workbenchPreloadItemId: string | null;
 
   // 세션 & 플레이어
   session: PlayerCharacter | null;
+  selectedOutfit: CharacterOutfit;
 
   // 스테이지 및 공간
   currentStage: Stage | null;
   roomLayout: RoomLayout | null;
   playerPos: Coordinate2D;
   playerFacing: 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
+  cameraMode: CameraMode;
+  playerYaw: number;
+  playerPitch: number;
   nearbyInteractive: PlacedRoomObject | null;
+  currentRoomName: string;
+  isExitRoomUnlocked: boolean;
+
+  // 스태미나 & 캐릭터 모션 물리 상태
+  stamina: number;
+  maxStamina: number;
+  isExhausted: boolean;
+  staminaBuffUntil: number;
+  staminaRecoveryDelayUntil: number;
+  motionState: PlayerMotionState;
+  isCrouching: boolean;
+  jumpOffsetZ: number;
+  jumpVelocityZ: number;
+  landingDip: number;
+  dashUntil: number;
+  dashCooldownUntil: number;
+  dashDir: { x: number; y: number };
+  lastInteractAnimAt: number;
+  lastInteractKind: InteractMotionKind;
+
+  // 가구 수색 & 과학 실험대 서브 시스템
+  activeFurniture: SchoolFurniture | null;
+  completedExperimentIds: string[];
+  lastLabRefineryAt: number;
+  lastExperimentResult: LabExperimentOutcome | null;
 
   // 상호작용 서브 시스템
   activeQuiz: Quiz | null;
   activeQuizObject: HistoricalObject | null;
+  activeQuizHidingSpot: string | null;
   lastQuizResult: SolveQuizResult | null;
 
   activeRecipe: CraftingRecipe | null;
@@ -55,26 +330,113 @@ export interface GameState {
   altarSlots: (HistoricalObject | null)[]; // 10칸
   lastAltarResult: AltarVerificationResult | null;
 
-  // 오디오
+  // 오디오 & BGM 테마 트랙
   isMuted: boolean;
+  bgmTrackId: BgmTrackId;
+  currentEraZoneNumber: number;
+
+  // 블록 핫바 & 곡괭이 채굴·단조 강화·탐색·봉화 기믹 상태
+  selectedHotbarIndex: number;
+  lastPickaxeSwingAt: number;
+  oreShards: number;
+  totalMinedCount: number;
+  pickaxeTier: 1 | 2 | 3;
+  lanternTier: 1 | 2 | 3;
+  radarActiveUntil: number;
+  litBrazierIds: string[];
+  lastBlockEffect: {
+    id: number;
+    x: number;
+    y: number;
+    variant: BlockVariant;
+    broken: boolean;
+  } | null;
+
+  // 난이도 생존 & 글리치 괴물 & 9개 은신 옷장 상태 (지옥 / 멸망 모드 연동)
+  playerHp: number;
+  maxPlayerHp: number;
+  isPlayerDead: boolean;
+  lastDamagedAt: number;
+  hidingWardrobeId: string | null;
+  isNearSafeLantern: boolean;
+  monster: GlitchMonsterState | null;
+  monsterDistanceMeters: number;
 
   // 액션
-  initNewGame: (learnerName: string, gender: CharacterGender, difficulty: GameDifficulty) => Promise<void>;
+  initNewGame: (
+    learnerName: string,
+    gender: CharacterGender,
+    difficulty: GameDifficulty,
+    outfit?: Partial<CharacterOutfit>
+  ) => Promise<void>;
   loadSavedGame: () => Promise<boolean>;
+  updateCharacterOutfit: (patch: Partial<CharacterOutfit>) => void;
+  updateCharacterProfile: (patch: {
+    learnerName?: string;
+    characterGender?: CharacterGender;
+    difficulty?: GameDifficulty;
+  }) => void;
+  randomizeCharacterOutfit: () => void;
   selectStage: (stageNumber: number) => void;
   setAppView: (view: AppView) => void;
   openModal: (modal: ModalType) => void;
+  openWorkbenchWithItem: (itemId: string | null) => void;
   closeModal: () => void;
+  toggleMapExpanded: () => void;
+  setNotification: (msg: string | null) => void;
 
-  // 캐릭터 이동 & 상호작용
-  movePlayer: (dx: number, dy: number) => void;
+  // 시점 & 모션 & 스태미나 액션
+  setCameraMode: (mode: CameraMode) => void;
+  toggleCameraMode: () => void;
+  rotatePlayerLook: (deltaYaw: number, deltaPitch?: number) => void;
+  stepPlayerPhysics: (params: {
+    forward: number;
+    strafe: number;
+    worldDx?: number;
+    worldDy?: number;
+    wantSprint: boolean;
+    dtSeconds: number;
+  }) => void;
+  triggerJump: () => void;
+  triggerDash: (forwardInput?: number, strafeInput?: number) => void;
+  setCrouching: (crouch: boolean) => void;
+  toggleCrouch: () => void;
+  restoreStaminaBoost: (sourceLabel?: string) => void;
+
+  // 글리치 괴물 AI & 옷장 은신 & 사망 재도전 액션
+  stepMonsterAI: (dtSeconds: number) => void;
+  freezeMonster: (durationMs?: number) => void;
+  enterWardrobe: (wardrobeId: string) => void;
+  exitWardrobe: () => void;
+  retryAfterDeath: () => void;
+
+  // 캐릭터 이동 & 상호작용 & 채굴 & 단조 강화
+  movePlayer: (dx: number, dy: number, isSprinting?: boolean, dtSeconds?: number) => void;
+  selectHotbarSlot: (index: number) => void;
+  swingPickaxe: (preferredTargetId?: string) => void;
+  upgradePickaxe: () => void;
+  upgradeLantern: () => void;
+  triggerRelicRadar: () => void;
   interact: () => void;
+  interactWithTarget: (targetId?: string) => void;
+
+  // 가구 내부 아이템 수거 / 감정 퀴즈 진입 / 과학 실험대 실험 실행
+  collectFromFurniture: (furnitureId: string) => void;
+  startQuizFromFurniture: (furnitureId: string) => void;
+  openNearestLabCounter: () => void;
+  runLabExperiment: (
+    reagentA: LabReagentId,
+    reagentB: LabReagentId
+  ) => LabExperimentOutcome | null;
 
   // 퀴즈
   submitQuizAnswer: (selectedOption: 'A' | 'B' | 'C' | 'D' | null, timeTaken: number) => void;
 
   // 조합 & 열쇠
   craftTool: () => void;
+  craftIntermediateTool: () => void;
+  craftFinalItemWithTool: () => void;
+  craftWithSlots: (item1Id: string, item2Id: string) => void;
   retrieveKey: () => void;
 
   // 제단
@@ -82,9 +444,13 @@ export interface GameState {
   removeFromAltar: (slotIndex: number) => void;
   verifyAltar: () => void;
 
-  // 스테이지 진행
+  // 잠긴 출구방 개방 & 스테이지 탈출 & 오디오 제어
+  unlockExitRoomDoor: () => void;
   tryExitGate: () => void;
   nextStage: () => void;
+  restartUnifiedRun: () => void;
+  setBgmTrack: (trackId: BgmTrackId) => void;
+  cycleBgmTrack: () => void;
   toggleMute: () => void;
 }
 
@@ -92,17 +458,47 @@ export const useGameStore = create<GameState>((set, get) => ({
   currentView: 'LOBBY',
   activeModal: 'NONE',
   notificationMessage: null,
+  isMapExpanded: false,
+  workbenchPreloadItemId: null,
 
   session: null,
+  selectedOutfit: { ...DEFAULT_CHARACTER_OUTFIT },
 
   currentStage: null,
   roomLayout: null,
-  playerPos: new Coordinate2D(12, 15),
+  playerPos: new Coordinate2D(120, 81),
   playerFacing: 'UP',
+  cameraMode: 'TOP_DOWN',
+  playerYaw: -Math.PI / 2,
+  playerPitch: 0,
   nearbyInteractive: null,
+  currentRoomName: '황실 수장고 중앙 대광장 (통합 허브)',
+  isExitRoomUnlocked: false,
+
+  stamina: 100,
+  maxStamina: 100,
+  isExhausted: false,
+  staminaBuffUntil: 0,
+  staminaRecoveryDelayUntil: 0,
+  motionState: 'IDLE',
+  isCrouching: false,
+  jumpOffsetZ: 0,
+  jumpVelocityZ: 0,
+  landingDip: 0,
+  dashUntil: 0,
+  dashCooldownUntil: 0,
+  dashDir: { x: 0, y: -1 },
+  lastInteractAnimAt: 0,
+  lastInteractKind: null,
+
+  activeFurniture: null,
+  completedExperimentIds: [],
+  lastLabRefineryAt: 0,
+  lastExperimentResult: null,
 
   activeQuiz: null,
   activeQuizObject: null,
+  activeQuizHidingSpot: null,
   lastQuizResult: null,
 
   activeRecipe: null,
@@ -112,180 +508,2653 @@ export const useGameStore = create<GameState>((set, get) => ({
   lastAltarResult: null,
 
   isMuted: false,
+  bgmTrackId: 'ROYAL_CHRONICLE',
+  currentEraZoneNumber: 0,
 
-  initNewGame: async (learnerName, gender, difficulty) => {
-    const session = createNewSession(learnerName, gender, difficulty);
-    await progressRepo.saveSession(session);
+  selectedHotbarIndex: 0,
+  lastPickaxeSwingAt: 0,
+  oreShards: 4,
+  totalMinedCount: 0,
+  pickaxeTier: 1,
+  lanternTier: 1,
+  radarActiveUntil: 0,
+  litBrazierIds: [],
+  lastBlockEffect: null,
 
-    set({ session });
+  playerHp: 3,
+  maxPlayerHp: 3,
+  isPlayerDead: false,
+  lastDamagedAt: 0,
+  hidingWardrobeId: null,
+  isNearSafeLantern: false,
+  monster: null,
+  monsterDistanceMeters: 999,
+
+  initNewGame: async (learnerName, gender, difficulty, outfit) => {
+    const resolvedOutfit = resolveCharacterOutfit(outfit ?? get().selectedOutfit);
+    const session = createNewSession(learnerName, gender, difficulty, resolvedOutfit);
+    session.unlockedStageMax = 10;
+
+    set({ session, selectedOutfit: resolvedOutfit });
     get().selectStage(1);
+    void progressRepo.saveSession(session);
   },
 
   loadSavedGame: async () => {
     const session = await progressRepo.getLatestSession();
     if (!session) return false;
 
-    set({ session });
-    get().selectStage(session.currentStageNumber);
+    const resolvedOutfit = resolveCharacterOutfit(session.outfit);
+    session.outfit = resolvedOutfit;
+    session.difficulty = normalizeDifficulty(session.difficulty);
+    set({ session, selectedOutfit: resolvedOutfit });
+    get().selectStage(1);
     return true;
   },
 
-  selectStage: (stageNumber) => {
-    const stageId = `STAGE_${String(stageNumber).padStart(2, '0')}`;
-    const stage = STAGES_SEED.find((s) => s.stageId === stageId) || STAGES_SEED[0];
+  updateCharacterOutfit: (patch) => {
+    const current = get().selectedOutfit;
+    const nextOutfit = resolveCharacterOutfit({ ...current, ...patch });
+    const existingSession = get().session;
+
+    if (existingSession) {
+      const updatedSession = cloneSession(existingSession);
+      updatedSession.outfit = nextOutfit;
+      set({ selectedOutfit: nextOutfit, session: updatedSession });
+      void progressRepo.saveSession(updatedSession);
+    } else {
+      set({ selectedOutfit: nextOutfit });
+    }
+  },
+
+  updateCharacterProfile: (patch) => {
+    const existingSession = get().session;
+    if (!existingSession) return;
+    const updatedSession = cloneSession(existingSession);
+    if (patch.learnerName && patch.learnerName.trim()) {
+      updatedSession.learnerName = patch.learnerName.trim();
+    }
+    if (patch.characterGender) {
+      updatedSession.characterGender = patch.characterGender;
+    }
+    if (patch.difficulty) {
+      updatedSession.difficulty = patch.difficulty;
+    }
+    set({ session: updatedSession });
+    void progressRepo.saveSession(updatedSession);
+  },
+
+  randomizeCharacterOutfit: () => {
+    const randomOutfit = getRandomCharacterOutfit();
+    get().updateCharacterOutfit(randomOutfit);
+  },
+
+  selectStage: (_stageNumber) => {
+    const stage = STAGES_SEED[0];
+    const stageId = stage.stageId; // 'STAGE_01' (10대 시대 통합 스테이지)
     const objects = ALL_STAGE_OBJECTS[stageId] || [];
     const recipe = ALL_STAGE_CRAFTING[stageId];
 
     if (!recipe) return;
 
-    // 맵 공간 레이아웃 생성
+    const scrollName = getRecipeScrollName(recipe);
+
+    const session = get().session;
+    const activeDifficulty = normalizeDifficulty(session?.difficulty);
+    const diffCfg = getDifficultyConfig(activeDifficulty);
+
     const layout = spawnStageObjectsUseCase.execute({
       stageId,
       mapWidthMeters: stage.mapWidthMeters,
       mapHeightMeters: stage.mapHeightMeters,
       objects,
       materials: recipe.materials,
+      recipeScrollName: scrollName,
+      recipeScrollHint: recipe.recipeScrollHint,
+      craftedToolName: recipe.craftedToolName,
       minDistanceMeters: stage.keyMinDistanceMeters,
+      difficulty: activeDifficulty,
     });
 
-    // 세션 스테이지 번호 동기화
-    const session = get().session;
+    cachedMonsterNavGrid = buildMonsterNavGrid(layout, false);
+    cachedMonsterNavUnlocked = false;
+    lastGlitchPulseSoundAt = 0;
+    lastPlayerSample = { x: layout.playerSpawn.x, y: layout.playerSpawn.y, at: Date.now() };
+    latestNoiseEvent = null;
+    lastNoiseToastAt = 0;
+
     if (session) {
-      session.currentStageNumber = stageNumber;
+      session.difficulty = activeDifficulty;
+      session.currentStageNumber = 1;
+      session.unlockedStageMax = 10;
       progressRepo.saveSession(session);
+
+      // 이미 인벤토리에 보유한 아이템 수집 상태 동기화
+      const ownedIds = new Set(session.inventory.map((i) => i.itemId));
+      for (const p of layout.placedObjects) {
+        if (ownedIds.has(p.id)) {
+          p.isCollected = true;
+          if (p.blockEncased) {
+            p.blockEncased.hp = 0;
+          }
+        }
+      }
+      for (const f of layout.allFurniture) {
+        if (f.hiddenPayload && ownedIds.has(f.hiddenPayload.id)) {
+          f.hiddenPayload.isCollected = true;
+          f.isSearched = true;
+        }
+      }
+    }
+
+    const clonedRecipe: CraftingRecipe = JSON.parse(JSON.stringify(recipe));
+    if (session) {
+      clonedRecipe.isRecipeDiscovered = session.inventory.some(
+        (i) => i.itemId === `RECIPE_${stageId}` || (i.itemType === 'CRAFTING_RECIPE' && i.stageId === stageId)
+      );
+      clonedRecipe.isToolCrafted = session.inventory.some(
+        (i) => i.itemId === `INTERMEDIATE_TOOL_${stageId}`
+      );
+      clonedRecipe.isCrafted = session.inventory.some(
+        (i) => i.itemId === `CRAFTED_TOOL_${stageId}`
+      );
+      clonedRecipe.isKeyRetrieved = session.inventory.some(
+        (i) => i.itemId === `KEY_${stageId}`
+      );
+    }
+
+    soundService.setDynamicEraZone(0);
+
+    const initialMonster = diffCfg.hasMonster ? createInitialGlitchMonster(layout) : null;
+    const initialMonsterDist = initialMonster
+      ? Math.hypot(
+          layout.playerSpawn.x - initialMonster.x,
+          layout.playerSpawn.y - initialMonster.y
+        )
+      : 999;
+
+    let entryNotification =
+      '🏛️ [10대 시대 통합 황실 대미궁] 입장! 원목·광맥·토기·단축 벽돌을 채굴[R]하고 결정으로 곡괭이[G]·등불[H]·탐색 레이더[T]를 활용하세요!';
+    if (activeDifficulty === 'EASY') {
+      entryNotification =
+        '☀️ [쉬움 모드] 수장고 전체 조명이 환하게 켜졌습니다! 편안하게 미궁을 탐색하고 유물을 수집하세요.';
+    } else if (activeDifficulty === 'HARD') {
+      entryNotification =
+        '🔥 [어려움 모드] 스태미나 회복이 크게 느려지며, 모든 광맥·블록 채굴에 10회 클릭이 필요합니다!';
+    } else if (activeDifficulty === 'HELL') {
+      entryNotification =
+        '👁️ [지옥 모드] 글리치 괴물이 출현했습니다! 3대 맞으면 사망합니다. 황실 등불 근처로 도망치거나 옷장 9개에 숨으세요!';
+    } else if (activeDifficulty === 'APOCALYPSE') {
+      entryNotification =
+        '💀 [멸망 모드] 초고속 글리치 괴물 출현 · 단 한 방에 즉사! 등불 안전지대와 9개 옷장을 활용해 생존하세요!';
     }
 
     set({
+      session: session ? cloneSession(session) : null,
       currentStage: stage,
       roomLayout: layout,
       playerPos: layout.playerSpawn,
       playerFacing: 'UP',
-      nearbyInteractive: null,
-      activeRecipe: JSON.parse(JSON.stringify(recipe)),
+      playerYaw: -Math.PI / 2,
+      playerPitch: 0,
+      stamina: 100,
+      maxStamina: 100,
+      isExhausted: false,
+      staminaBuffUntil: 0,
+      staminaRecoveryDelayUntil: 0,
+      motionState: 'IDLE',
+      isCrouching: false,
+      jumpOffsetZ: 0,
+      jumpVelocityZ: 0,
+      landingDip: 0,
+      dashUntil: 0,
+      dashCooldownUntil: 0,
+      lastInteractAnimAt: 0,
+      lastInteractKind: null,
+      oreShards: 4,
+      totalMinedCount: 0,
+      pickaxeTier: 1,
+      lanternTier: 1,
+      radarActiveUntil: 0,
+      litBrazierIds: [],
+      playerHp: diffCfg.maxPlayerHp,
+      maxPlayerHp: diffCfg.maxPlayerHp,
+      isPlayerDead: false,
+      lastDamagedAt: 0,
+      hidingWardrobeId: null,
+      isNearSafeLantern: false,
+      monster: initialMonster,
+      monsterDistanceMeters: initialMonsterDist,
+      nearbyInteractive: computeNearbyInteractive(
+        layout.playerSpawn,
+        layout,
+        false,
+        get().cameraMode,
+        -Math.PI / 2,
+        []
+      ),
+      currentRoomName: '황실 수장고 중앙 대광장 (통합 허브)',
+      currentEraZoneNumber: 0,
+      isExitRoomUnlocked: false,
+      workbenchPreloadItemId: null,
+      activeFurniture: null,
+      completedExperimentIds: [],
+      lastLabRefineryAt: 0,
+      lastExperimentResult: null,
+      activeQuizHidingSpot: null,
+      activeRecipe: clonedRecipe,
       altarSlots: Array(10).fill(null),
       lastAltarResult: null,
       lastQuizResult: null,
       currentView: 'GAME',
       activeModal: 'NONE',
-      notificationMessage: `[Stage ${stageNumber}: ${stage.stageTitle}]에 입장했습니다.`,
+      notificationMessage: entryNotification,
     });
   },
 
   setAppView: (view) => set({ currentView: view }),
-  openModal: (modal) => set({ activeModal: modal }),
-  closeModal: () => set({ activeModal: 'NONE' }),
 
-  movePlayer: (dx, dy) => {
-    const { playerPos, roomLayout, activeModal, currentView } = get();
-    if (activeModal !== 'NONE' || currentView !== 'GAME' || !roomLayout) return;
-
-    const speed = 0.45; // 1프레임/입력당 미터
-    let newX = playerPos.x + dx * speed;
-    let newY = playerPos.y + dy * speed;
-
-    // 벽 충돌 경계 체크 (벽 두께 0.8m)
-    const margin = 0.9;
-    newX = Math.max(margin, Math.min(roomLayout.mapWidthMeters - margin, newX));
-    newY = Math.max(margin, Math.min(roomLayout.mapHeightMeters - margin, newY));
-
-    // 방향 결정
-    let facing = get().playerFacing;
-    if (Math.abs(dx) > Math.abs(dy)) {
-      facing = dx > 0 ? 'RIGHT' : 'LEFT';
-    } else if (Math.abs(dy) > 0) {
-      facing = dy > 0 ? 'DOWN' : 'UP';
-    }
-
-    const newPos = new Coordinate2D(Number(newX.toFixed(2)), Number(newY.toFixed(2)));
-
-    // 가장 가까운 인터랙티브 오브젝트 탐색
-    let nearest: PlacedRoomObject | null = null;
-    let minDist = 999;
-
-    for (const obj of roomLayout.placedObjects) {
-      if (obj.isCollected) continue;
-      const d = newPos.distanceTo(obj.position);
-      if (d <= obj.interactionDistanceMeters && d < minDist) {
-        minDist = d;
-        nearest = obj;
+  openModal: (modal) =>
+    set((state) => {
+      if (state.activeModal === modal) {
+        return {
+          activeModal: 'NONE',
+          workbenchPreloadItemId: null,
+        };
       }
+
+      if (modal === 'WORKBENCH') {
+        if (!isPlayerNearWorkbench(state.playerPos, state.roomLayout)) {
+          return {
+            notificationMessage:
+              '⚒️ 제작대는 원격으로 열 수 없습니다. 미궁을 탐색해 제작대를 직접 찾아가 가까이에서 조사[V]하세요!',
+          };
+        }
+        const wbObj = state.roomLayout?.placedObjects.find((p) => p.id === 'WORKBENCH');
+        if (wbObj) wbObj.isDiscovered = true;
+      }
+
+      if (modal === 'ALTAR') {
+        if (!isPlayerNearAltar(state.playerPos, state.roomLayout)) {
+          return {
+            notificationMessage:
+              '🏛️ 유물 설치 제단은 원격으로 열 수 없습니다. 미궁을 탐색해 제단을 직접 찾아가 가까이에서 조사[V]하세요!',
+          };
+        }
+        const altarObj = state.roomLayout?.placedObjects.find((p) => p.id === 'ALTAR');
+        if (altarObj) altarObj.isDiscovered = true;
+      }
+
+      return {
+        activeModal: modal,
+        workbenchPreloadItemId: modal === 'WORKBENCH' ? state.workbenchPreloadItemId : null,
+      };
+    }),
+
+  openWorkbenchWithItem: (itemId) =>
+    set((state) => {
+      if (!isPlayerNearWorkbench(state.playerPos, state.roomLayout)) {
+        return {
+          notificationMessage:
+            '⚒️ 제작대는 직접 찾아가 가까이 서서 조사[V]하거나 재료를 드래그해야 사용할 수 있습니다.',
+        };
+      }
+      const wbObj = state.roomLayout?.placedObjects.find((p) => p.id === 'WORKBENCH');
+      if (wbObj) wbObj.isDiscovered = true;
+
+      if (state.activeRecipe && state.session) {
+        state.activeRecipe.isToolCrafted = state.session.inventory.some(
+          (i) => i.itemId === `INTERMEDIATE_TOOL_${state.activeRecipe!.stageId}`
+        );
+        state.activeRecipe.isCrafted = state.session.inventory.some(
+          (i) =>
+            i.itemId === `CRAFTED_TOOL_${state.activeRecipe!.stageId}` ||
+            (i.itemType === 'FINAL_ITEM' && i.stageId === state.activeRecipe!.stageId)
+        );
+        state.activeRecipe.isKeyRetrieved = state.session.inventory.some(
+          (i) => i.itemId === `KEY_${state.activeRecipe!.stageId}`
+        );
+      }
+      return {
+        activeModal: 'WORKBENCH',
+        workbenchPreloadItemId: itemId,
+        lastCraftResult: null,
+      };
+    }),
+
+  closeModal: () =>
+    set({ activeModal: 'NONE', activeFurniture: null, workbenchPreloadItemId: null }),
+
+  toggleMapExpanded: () => set((state) => ({ isMapExpanded: !state.isMapExpanded })),
+
+  setNotification: (msg) => set({ notificationMessage: msg }),
+
+  setCameraMode: (mode) => {
+    const state = get();
+    if (state.cameraMode === mode) return;
+    if (!state.isMuted && state.currentView === 'GAME') {
+      soundService.playCameraSwitch();
     }
+    const nextYaw =
+      mode === 'FIRST_PERSON' ? state.playerYaw : cardinalToYaw(state.playerFacing);
+    const refreshed =
+      state.roomLayout
+        ? computeNearbyInteractive(
+            state.playerPos,
+            state.roomLayout,
+            state.isExitRoomUnlocked,
+            mode,
+            nextYaw
+          )
+        : state.nearbyInteractive;
+    set({
+      cameraMode: mode,
+      playerYaw: nextYaw,
+      playerPitch: 0,
+      nearbyInteractive: refreshed,
+      notificationMessage:
+        state.currentView === 'GAME'
+          ? mode === 'FIRST_PERSON'
+            ? '시점 전환: [1인칭 몰입 시점] — 마우스 이동/드래그로 시야 회전, [Shift] 질주, [Space] 점프, [Q] 도약'
+            : '시점 전환: [2.5D 조감 시점] — 수장고 전체 도면과 캐릭터 동선을 한눈에 파악합니다.'
+          : state.notificationMessage,
+    });
+  },
+
+  toggleCameraMode: () => {
+    const cur = get().cameraMode;
+    get().setCameraMode(cur === 'FIRST_PERSON' ? 'TOP_DOWN' : 'FIRST_PERSON');
+  },
+
+  rotatePlayerLook: (deltaYaw, deltaPitch = 0) => {
+    const {
+      playerYaw,
+      playerPitch,
+      playerPos,
+      roomLayout,
+      isExitRoomUnlocked,
+      cameraMode,
+      activeModal,
+      currentView,
+    } = get();
+    if (activeModal !== 'NONE' || currentView !== 'GAME') return;
+
+    const rawYaw = playerYaw + deltaYaw;
+    const nextYaw = Math.atan2(Math.sin(rawYaw), Math.cos(rawYaw));
+    const nextPitch = Math.max(-0.48, Math.min(0.48, playerPitch + deltaPitch));
+    const nextFacing = yawToCardinal(nextYaw);
+    const nearest = roomLayout
+      ? computeNearbyInteractive(playerPos, roomLayout, isExitRoomUnlocked, cameraMode, nextYaw)
+      : null;
 
     set({
-      playerPos: newPos,
-      playerFacing: facing,
+      playerYaw: nextYaw,
+      playerPitch: nextPitch,
+      playerFacing: nextFacing,
       nearbyInteractive: nearest,
     });
   },
 
-  interact: () => {
-    const { nearbyInteractive, session, currentStage, activeRecipe } = get();
-    if (!nearbyInteractive || !session || !currentStage) return;
+  triggerJump: () => {
+    const {
+      activeModal,
+      currentView,
+      jumpOffsetZ,
+      isExhausted,
+      stamina,
+      staminaBuffUntil,
+      isMuted,
+      playerPos,
+      roomLayout,
+      hidingWardrobeId,
+      isPlayerDead,
+    } = get();
+    if (activeModal !== 'NONE' || currentView !== 'GAME' || isPlayerDead) return;
+    if (hidingWardrobeId !== null) {
+      get().exitWardrobe();
+      return;
+    }
+    if (jumpOffsetZ > 0.02) return;
+    if (isPlayerUnderLowArch(playerPos, roomLayout)) {
+      set({
+        notificationMessage: '⚠️ 천장이 낮은 통로 아래에서는 점프할 수 없습니다. 빠져나온 뒤 일어서세요.',
+      });
+      return;
+    }
 
-    switch (nearbyInteractive.type) {
-      case 'HISTORICAL_OBJECT': {
-        const obj = nearbyInteractive.data as HistoricalObject;
-        const quiz = getQuizByObjectId(obj.objectId);
-        if (quiz) {
-          set({
-            activeQuiz: quiz,
-            activeQuizObject: obj,
-            lastQuizResult: null,
-            activeModal: 'QUIZ',
-          });
-        }
-        break;
+    const now = Date.now();
+    const cost = now < staminaBuffUntil ? 6 : 12;
+
+    if (isExhausted || stamina < cost * 0.75) {
+      if (!isMuted) soundService.playExhaustedBreath();
+      return;
+    }
+
+    const nextStamina = Math.max(0, stamina - cost);
+    const nextExhausted = nextStamina <= 0.05;
+    if (!isMuted) soundService.playJump();
+
+    set({
+      stamina: nextStamina,
+      isExhausted: nextExhausted,
+      staminaRecoveryDelayUntil: now + 850,
+      isCrouching: false,
+      jumpOffsetZ: 0.025,
+      jumpVelocityZ: 4.35,
+      motionState: 'JUMP',
+    });
+  },
+
+  triggerDash: (forwardInput = 1, strafeInput = 0) => {
+    const {
+      activeModal,
+      currentView,
+      dashCooldownUntil,
+      isExhausted,
+      stamina,
+      staminaBuffUntil,
+      cameraMode,
+      playerYaw,
+      playerFacing,
+      isMuted,
+      playerPos,
+      roomLayout,
+      hidingWardrobeId,
+      isPlayerDead,
+    } = get();
+    if (activeModal !== 'NONE' || currentView !== 'GAME' || hidingWardrobeId !== null || isPlayerDead) return;
+    if (isPlayerUnderLowArch(playerPos, roomLayout)) {
+      set({
+        notificationMessage: '⚠️ 낮은 비밀 통로 안에서는 도약할 수 없습니다. 빠져나온 뒤 사용하세요.',
+      });
+      return;
+    }
+
+    const now = Date.now();
+    if (now < dashCooldownUntil) return;
+
+    const cost = now < staminaBuffUntil ? 12 : 24;
+    if (isExhausted || stamina < 15) {
+      if (!isMuted) soundService.playExhaustedBreath();
+      set({
+        notificationMessage: '활력(스태미나)이 부족하여 도약할 수 없습니다. 잠시 호흡을 가다듬으세요.',
+      });
+      return;
+    }
+
+    let dirX = 0;
+    let dirY = -1;
+    if (cameraMode === 'FIRST_PERSON') {
+      const f = forwardInput === 0 && strafeInput === 0 ? 1 : forwardInput;
+      const s = strafeInput;
+      const rx = Math.cos(playerYaw) * f + -Math.sin(playerYaw) * s;
+      const ry = Math.sin(playerYaw) * f + Math.cos(playerYaw) * s;
+      const len = Math.hypot(rx, ry) || 1;
+      dirX = rx / len;
+      dirY = ry / len;
+    } else {
+      if (forwardInput !== 0 || strafeInput !== 0) {
+        const len = Math.hypot(strafeInput, -forwardInput) || 1;
+        dirX = strafeInput / len;
+        dirY = -forwardInput / len;
+      } else {
+        const yaw = cardinalToYaw(playerFacing);
+        dirX = Math.cos(yaw);
+        dirY = Math.sin(yaw);
       }
-      case 'CRAFTING_MATERIAL': {
-        const mat = nearbyInteractive.data as CraftingMaterial;
-        mat.collected = true;
-        nearbyInteractive.isCollected = true;
+    }
 
+    const nextStamina = Math.max(0, stamina - cost);
+    const nextExhausted = nextStamina <= 0.05;
+    if (!isMuted) {
+      soundService.playDash();
+      if (nextExhausted) soundService.playExhaustedBreath();
+    }
+
+    set({
+      stamina: nextStamina,
+      isExhausted: nextExhausted,
+      staminaRecoveryDelayUntil: now + 1200,
+      isCrouching: false,
+      dashUntil: now + 210,
+      dashCooldownUntil: now + 720,
+      dashDir: { x: dirX, y: dirY },
+      motionState: 'DASH',
+    });
+  },
+
+  setCrouching: (crouch) => {
+    const { activeModal, currentView, isCrouching, playerPos, roomLayout } = get();
+    if (activeModal !== 'NONE' || currentView !== 'GAME') return;
+    if (isCrouching === crouch) return;
+    if (!crouch && isPlayerUnderLowArch(playerPos, roomLayout)) {
+      set({
+        notificationMessage: '⚠️ 천장이 낮은 통로 아래에서는 일어설 수 없습니다. 통로를 빠져나온 뒤 일어서세요.',
+      });
+      return;
+    }
+    set({
+      isCrouching: crouch,
+      motionState: crouch ? 'CROUCH' : 'IDLE',
+    });
+  },
+
+  toggleCrouch: () => {
+    const { isCrouching } = get();
+    get().setCrouching(!isCrouching);
+  },
+
+  restoreStaminaBoost: (sourceLabel = '휴식 시설') => {
+    const { maxStamina, isMuted } = get();
+    if (!isMuted) soundService.playStaminaRefresh();
+    set({
+      stamina: maxStamina,
+      isExhausted: false,
+      staminaRecoveryDelayUntil: 0,
+      staminaBuffUntil: Date.now() + 18000,
+      notificationMessage: `[${sourceLabel}] 활력 100% 회복! 18초간 질주·도약 스태미나 소모가 절반으로 감소합니다.`,
+    });
+  },
+
+  stepPlayerPhysics: ({ forward, strafe, worldDx, worldDy, wantSprint, dtSeconds }) => {
+    const {
+      playerPos,
+      playerYaw,
+      playerFacing,
+      cameraMode,
+      roomLayout,
+      activeModal,
+      currentView,
+      isExitRoomUnlocked,
+      lastAltarResult,
+      stamina,
+      maxStamina,
+      isExhausted,
+      staminaBuffUntil,
+      staminaRecoveryDelayUntil,
+      motionState: prevMotionState,
+      isCrouching,
+      jumpOffsetZ,
+      jumpVelocityZ,
+      landingDip,
+      dashUntil,
+      dashDir,
+      isMuted,
+      session,
+      hidingWardrobeId,
+      isPlayerDead,
+    } = get();
+    if (activeModal !== 'NONE' || currentView !== 'GAME' || !roomLayout || isPlayerDead) return;
+
+    const now = Date.now();
+    const clampedDt = Math.min(0.05, Math.max(0.001, dtSeconds));
+    const diffCfg = getDifficultyConfig(session?.difficulty);
+
+    // 옷장에 숨어 있을 때는 이동 불가, 스태미나만 천천히 회복
+    if (hidingWardrobeId !== null) {
+      if (now >= staminaRecoveryDelayUntil && stamina < maxStamina) {
+        const hideRegen = 12.0 * diffCfg.staminaRegenMultiplier;
+        const nextStamina = Math.min(maxStamina, stamina + hideRegen * clampedDt);
+        set({
+          stamina: nextStamina,
+          isExhausted: isExhausted && nextStamina < 25,
+          motionState: 'IDLE',
+        });
+      }
+      return;
+    }
+
+    const isDashing = now < dashUntil;
+    const hasBuff = now < staminaBuffUntil;
+
+    // 1. 이동 방향 벡터 산출 (1인칭 카메라 기준 vs 월드 기준)
+    let moveDx = 0;
+    let moveDy = 0;
+    if (isDashing) {
+      moveDx = dashDir.x;
+      moveDy = dashDir.y;
+    } else if (
+      worldDx !== undefined &&
+      worldDy !== undefined &&
+      (Math.abs(worldDx) > 0.001 || Math.abs(worldDy) > 0.001)
+    ) {
+      const len = Math.hypot(worldDx, worldDy) || 1;
+      moveDx = worldDx / len;
+      moveDy = worldDy / len;
+    } else if (Math.abs(forward) > 0.001 || Math.abs(strafe) > 0.001) {
+      if (cameraMode === 'FIRST_PERSON') {
+        const rx = Math.cos(playerYaw) * forward + -Math.sin(playerYaw) * strafe;
+        const ry = Math.sin(playerYaw) * forward + Math.cos(playerYaw) * strafe;
+        const len = Math.hypot(rx, ry) || 1;
+        moveDx = rx / len;
+        moveDy = ry / len;
+      } else {
+        const rx = strafe;
+        const ry = -forward;
+        const len = Math.hypot(rx, ry) || 1;
+        moveDx = rx / len;
+        moveDy = ry / len;
+      }
+    }
+
+    const isMoving = Math.hypot(moveDx, moveDy) > 0.01;
+    const actualSprint =
+      !isDashing && isMoving && wantSprint && !isExhausted && stamina > 0.25 && !isCrouching;
+
+    // 2. 스태미나 소모 및 자연 회복
+    let nextStamina = stamina;
+    let nextExhausted = isExhausted;
+    let nextRecoveryDelay = staminaRecoveryDelayUntil;
+
+    if (actualSprint) {
+      const drainRate = hasBuff ? 9.5 : 18.5;
+      nextStamina = Math.max(0, stamina - drainRate * clampedDt);
+      nextRecoveryDelay = now + 850 + diffCfg.staminaDelayBonusMs;
+      if (nextStamina <= 0.02) {
+        nextStamina = 0;
+        if (!isExhausted && !isMuted) {
+          soundService.playExhaustedBreath();
+        }
+        nextExhausted = true;
+        nextRecoveryDelay = now + 1300 + diffCfg.staminaDelayBonusMs;
+      }
+    } else if (!isDashing && now >= staminaRecoveryDelayUntil) {
+      // 난이도별 스태미나 자연 회복 배율 적용 (어려움·지옥·멸망은 회복 속도 대폭 저하)
+      const baseRegen = (isCrouching ? 15.5 : isMoving ? 4.8 : 10.5) * diffCfg.staminaRegenMultiplier;
+      const regenRate = hasBuff ? baseRegen * 1.38 : baseRegen;
+      nextStamina = Math.min(maxStamina, stamina + regenRate * clampedDt);
+      if (nextExhausted && nextStamina >= 25) {
+        nextExhausted = false;
+      }
+    }
+
+    // 3. 수직 점프 포물선 & 착지 무릎 완충 모션
+    let nextJumpZ = jumpOffsetZ;
+    let nextJumpVel = jumpVelocityZ;
+    let nextLandingDip = landingDip;
+
+    if (jumpOffsetZ > 0 || jumpVelocityZ !== 0) {
+      nextJumpZ = jumpOffsetZ + jumpVelocityZ * clampedDt;
+      nextJumpVel = jumpVelocityZ - 14.8 * clampedDt;
+      if (nextJumpZ <= 0) {
+        nextJumpZ = 0;
+        nextJumpVel = 0;
+        nextLandingDip = 1.0;
+        if (!isMuted) soundService.playLand();
+      }
+    } else if (landingDip > 0) {
+      nextLandingDip = Math.max(0, landingDip - clampedDt * 5.6);
+    }
+
+    let nextMotionState: PlayerMotionState = 'IDLE';
+    if (isDashing) {
+      nextMotionState = 'DASH';
+    } else if (nextJumpZ > 0.02) {
+      nextMotionState = 'JUMP';
+    } else if (isCrouching) {
+      nextMotionState = 'CROUCH';
+    } else if (actualSprint) {
+      nextMotionState = 'SPRINT';
+    } else if (isMoving) {
+      nextMotionState = 'WALK';
+    }
+
+    // 완전 정지 및 변화 없을 때 불필요한 리렌더 방지
+    if (
+      !isMoving &&
+      Math.abs(nextStamina - stamina) < 0.001 &&
+      nextExhausted === isExhausted &&
+      nextJumpZ === jumpOffsetZ &&
+      nextLandingDip === landingDip &&
+      nextMotionState === prevMotionState
+    ) {
+      return;
+    }
+
+    if (!isMoving) {
+      set({
+        stamina: nextStamina,
+        isExhausted: nextExhausted,
+        staminaRecoveryDelayUntil: nextRecoveryDelay,
+        jumpOffsetZ: nextJumpZ,
+        jumpVelocityZ: nextJumpVel,
+        landingDip: nextLandingDip,
+        motionState: nextMotionState,
+      });
+      return;
+    }
+
+    // 4. 속도 산출 및 벽·가구 충돌 + 모서리 슬라이드 보정 (240m x 170m 초대형 통합 대미궁 쾌적 이동 속도)
+    let speedMetersPerSec = 10.6;
+    if (isDashing) {
+      speedMetersPerSec = 25.0;
+    } else if (actualSprint) {
+      speedMetersPerSec = 17.2;
+    } else if (isCrouching) {
+      speedMetersPerSec = 6.0;
+    } else if (nextExhausted) {
+      speedMetersPerSec = 7.8;
+    }
+
+    const stepDist = speedMetersPerSec * clampedDt;
+    const stepX = moveDx * stepDist;
+    const stepY = moveDy * stepDist;
+
+    const walls = roomLayout.walls || [];
+    const obstacles = roomLayout.obstacles || [];
+    const radius = 0.36;
+    const canCrawlUnderLowArch = isCrouching && !isDashing && nextJumpZ < 0.15;
+    let blockedByLowArch = false;
+    let touchedLockedExitDoor = false;
+    const hasExitKey = Boolean(
+      session?.inventory.some((i) => i.itemType === 'KEY')
+    );
+
+    const collidesWithSolids = (x: number, y: number) => {
+      for (const w of walls) {
+        const closestX = Math.max(w.x, Math.min(x, w.x + w.w));
+        const closestY = Math.max(w.y, Math.min(y, w.y + w.h));
+        const distX = x - closestX;
+        const distY = y - closestY;
+        if (distX * distX + distY * distY < radius * radius) {
+          if (w.kind === 'LOW_ARCH') {
+            if (canCrawlUnderLowArch) {
+              continue;
+            }
+            blockedByLowArch = true;
+            return true;
+          }
+          return true;
+        }
+      }
+      if (!isExitRoomUnlocked && roomLayout.exitDoorBounds) {
+        const dRect = roomLayout.exitDoorBounds;
+        const closestX = Math.max(dRect.x, Math.min(x, dRect.x + dRect.w));
+        const closestY = Math.max(dRect.y, Math.min(y, dRect.y + dRect.h));
+        const distX = x - closestX;
+        const distY = y - closestY;
+        if (distX * distX + distY * distY < radius * radius) {
+          touchedLockedExitDoor = true;
+          if (!hasExitKey) {
+            return true;
+          }
+        }
+      }
+      for (const obs of obstacles) {
+        const closestX = Math.max(obs.x, Math.min(x, obs.x + obs.w));
+        const closestY = Math.max(obs.y, Math.min(y, obs.y + obs.h));
+        const distX = x - closestX;
+        const distY = y - closestY;
+        if (distX * distX + distY * distY < radius * radius) {
+          return true;
+        }
+      }
+      for (const pObj of roomLayout.placedObjects) {
+        if (pObj.isCollected || !pObj.blockEncased || pObj.blockEncased.hp <= 0) continue;
+        const bx = pObj.position.x - 0.38;
+        const by = pObj.position.y - 0.38;
+        const bw = 0.76;
+        const bh = 0.76;
+        const curClosestX = Math.max(bx, Math.min(playerPos.x, bx + bw));
+        const curClosestY = Math.max(by, Math.min(playerPos.y, by + bh));
+        const curDx = playerPos.x - curClosestX;
+        const curDy = playerPos.y - curClosestY;
+        if (curDx * curDx + curDy * curDy < radius * radius) continue;
+
+        const closestX = Math.max(bx, Math.min(x, bx + bw));
+        const closestY = Math.max(by, Math.min(y, by + bh));
+        const distX = x - closestX;
+        const distY = y - closestY;
+        if (distX * distX + distY * distY < radius * radius) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const minBound = 2.8;
+    const maxBoundX = roomLayout.mapWidthMeters - 2.8;
+    const maxBoundY = roomLayout.mapHeightMeters - 2.8;
+
+    let curX = playerPos.x;
+    let curY = playerPos.y;
+    const moveSubSteps = Math.max(1, Math.ceil(stepDist / 0.3));
+    const subStepX = stepX / moveSubSteps;
+    const subStepY = stepY / moveSubSteps;
+    const subStepDist = stepDist / moveSubSteps;
+
+    for (let s = 0; s < moveSubSteps; s++) {
+      let nextX = Math.max(minBound, Math.min(maxBoundX, curX + subStepX));
+      if (Math.abs(subStepX) > 0.0001 && collidesWithSolids(nextX, curY)) {
+        let slid = false;
+        if (Math.abs(moveDy) < 0.35) {
+          const slideStep = Math.min(subStepDist * 0.85, 0.22);
+          for (const probe of [0.22, 0.42, 0.62]) {
+            if (!collidesWithSolids(nextX, curY - probe) && !collidesWithSolids(curX, curY - slideStep)) {
+              curY = Math.max(minBound, curY - slideStep);
+              if (!collidesWithSolids(nextX, curY)) slid = true;
+              break;
+            }
+            if (!collidesWithSolids(nextX, curY + probe) && !collidesWithSolids(curX, curY + slideStep)) {
+              curY = Math.min(maxBoundY, curY + slideStep);
+              if (!collidesWithSolids(nextX, curY)) slid = true;
+              break;
+            }
+          }
+        }
+        if (!slid) {
+          nextX = curX;
+        }
+      }
+
+      let nextY = Math.max(minBound, Math.min(maxBoundY, curY + subStepY));
+      if (Math.abs(subStepY) > 0.0001 && collidesWithSolids(nextX, nextY)) {
+        let slid = false;
+        if (Math.abs(moveDx) < 0.35) {
+          const slideStep = Math.min(subStepDist * 0.85, 0.22);
+          for (const probe of [0.22, 0.42, 0.62]) {
+            if (!collidesWithSolids(nextX - probe, nextY) && !collidesWithSolids(nextX - slideStep, curY)) {
+              nextX = Math.max(minBound, nextX - slideStep);
+              if (!collidesWithSolids(nextX, nextY)) slid = true;
+              break;
+            }
+            if (!collidesWithSolids(nextX + probe, nextY) && !collidesWithSolids(nextX + slideStep, curY)) {
+              nextX = Math.min(maxBoundX, nextX + slideStep);
+              if (!collidesWithSolids(nextX, nextY)) slid = true;
+              break;
+            }
+          }
+        }
+        if (!slid) {
+          nextY = curY;
+        }
+      }
+
+      curX = nextX;
+      curY = nextY;
+    }
+
+    const newX = curX;
+    const newY = curY;
+
+    let facing = playerFacing;
+    let nextYaw = playerYaw;
+    if (cameraMode === 'FIRST_PERSON') {
+      facing = yawToCardinal(playerYaw);
+    } else {
+      if (Math.abs(moveDx) > Math.abs(moveDy)) {
+        facing = moveDx > 0 ? 'RIGHT' : 'LEFT';
+      } else if (Math.abs(moveDy) > 0) {
+        facing = moveDy > 0 ? 'DOWN' : 'UP';
+      }
+      nextYaw = Math.atan2(moveDy, moveDx);
+    }
+
+    const newPos = new Coordinate2D(newX, newY);
+
+    let currentRoomName = '수장고 미궁 회랑';
+    let nextEraZoneNumber = 0;
+    let inRoom = false;
+    if (roomLayout.rooms) {
+      for (const r of roomLayout.rooms) {
+        if (
+          newPos.x >= r.x &&
+          newPos.x <= r.x + r.w &&
+          newPos.y >= r.y &&
+          newPos.y <= r.y + r.h
+        ) {
+          currentRoomName = `${r.name} (${r.w}m×${r.h}m)`;
+          nextEraZoneNumber = r.eraZoneNumber ?? 0;
+          inRoom = true;
+          if (r.id === 'ROOM_CORE_WORKSHOP') {
+            const wb = roomLayout.placedObjects.find((p) => p.id === 'WORKBENCH');
+            if (wb) wb.isDiscovered = true;
+          } else if (r.id === 'ROOM_CORE_ALTAR') {
+            const alt = roomLayout.placedObjects.find((p) => p.id === 'ALTAR');
+            if (alt) alt.isDiscovered = true;
+          }
+          break;
+        }
+      }
+    }
+    if (!inRoom && roomLayout.corridors) {
+      for (const c of roomLayout.corridors) {
+        if (
+          newPos.x >= c.x &&
+          newPos.x <= c.x + c.w &&
+          newPos.y >= c.y &&
+          newPos.y <= c.y + c.h
+        ) {
+          currentRoomName = c.name;
+          break;
+        }
+      }
+    }
+
+    if (nextEraZoneNumber !== get().currentEraZoneNumber) {
+      soundService.setDynamicEraZone(nextEraZoneNumber);
+    }
+
+    // 점프(Space) 게임플레이 연동 판정: 지면 가시 함정 도약 회피 vs 피격 & 천장 공명 풍경 룬 타격
+    let jumpNotification: string | undefined;
+    let extraRadarUntil = get().radarActiveUntil;
+    let extraBuffUntil = staminaBuffUntil;
+
+    for (const obj of roomLayout.placedObjects) {
+      if (obj.isCollected) continue;
+
+      if (obj.type === 'GROUND_SPIKE') {
+        const dist = newPos.distanceTo(obj.position);
+        const trapData = (obj.data as { lastTriggeredAt?: number; lastDodgeAt?: number } | undefined) || {};
+        if (dist <= 1.35 && nextJumpZ >= 0.18) {
+          if (!trapData.lastDodgeAt || now - trapData.lastDodgeAt > 2200) {
+            trapData.lastDodgeAt = now;
+            obj.data = trapData;
+            if (!isMuted) soundService.playCrystalChime();
+            nextStamina = Math.min(maxStamina, nextStamina + 10);
+            jumpNotification = '⚡ [도약 회피 성공!] 공중으로 뛰어올라 흑요석 바닥 가시를 완벽히 뛰어넘었습니다! (+스태미나 회복)';
+          }
+        } else if (dist <= 0.82 && nextJumpZ < 0.18) {
+          if (!trapData.lastTriggeredAt || now - trapData.lastTriggeredAt > 2400) {
+            trapData.lastTriggeredAt = now;
+            obj.data = trapData;
+            if (!isMuted) {
+              soundService.playTrapTrigger();
+              soundService.playExhaustedBreath();
+            }
+            nextStamina = Math.max(0, nextStamina - 22);
+            if (nextStamina <= 0.05) nextExhausted = true;
+            nextRecoveryDelay = now + 1400;
+            nextLandingDip = 0.85;
+            jumpNotification = '💥 [함정 피격!] 흑요석 바닥 가시를 밟아 비틀거렸습니다! (-22 Stamina) [Space] 점프로 뛰어넘으세요!';
+          }
+        }
+      } else if (obj.type === 'CEILING_RUNE') {
+        const dist = newPos.distanceTo(obj.position);
+        if (dist <= 1.35 && nextJumpZ >= 0.28) {
+          const runeData = (obj.data as { lastRungAt?: number } | undefined) || {};
+          if (!runeData.lastRungAt || now - runeData.lastRungAt > 12000) {
+            runeData.lastRungAt = now;
+            obj.data = runeData;
+            if (!isMuted) {
+              soundService.playCrystalChime();
+              soundService.playRadarPulse();
+            }
+            extraRadarUntil = now + 14000;
+            extraBuffUntil = Math.max(extraBuffUntil, now + 14000);
+            jumpNotification = `🔔 [${obj.name} 타격!] 점프로 천장 공명 풍경을 울려 14초간 음파 레이더와 질주 가호가 발동되었습니다!`;
+          }
+        }
+      }
+    }
+
+    const nearest = computeNearbyInteractive(
+      newPos,
+      roomLayout,
+      isExitRoomUnlocked,
+      cameraMode,
+      nextYaw,
+      get().litBrazierIds
+    );
+
+    let lowArchNotification: string | null = null;
+    if (blockedByLowArch && now - lastLowArchHintAt > 2500) {
+      lastLowArchHintAt = now;
+      lowArchNotification =
+        '⬇️ 천장이 낮은 비밀 통로입니다! [X] 또는 [Ctrl] 키로 숙여야 통과할 수 있습니다.';
+    } else if (touchedLockedExitDoor && !isExitRoomUnlocked) {
+      if (hasExitKey) {
+        get().unlockExitRoomDoor();
+      } else if (now - lastLowArchHintAt > 2500) {
+        lastLowArchHintAt = now;
+        lowArchNotification =
+          '🔒 [⑫ 황실 봉인 출구실] 잠긴 문입니다! 심층 도서관 안쪽 [협소한 틈새]에서 인양 도구로 마스터 열쇠를 먼저 획득하세요.';
+      }
+    }
+
+    const activeNotification = jumpNotification ?? lowArchNotification;
+
+    set({
+      playerPos: newPos,
+      playerFacing: facing,
+      playerYaw: nextYaw,
+      nearbyInteractive: nearest,
+      currentRoomName,
+      currentEraZoneNumber: nextEraZoneNumber,
+      stamina: nextStamina,
+      isExhausted: nextExhausted,
+      staminaRecoveryDelayUntil: nextRecoveryDelay,
+      jumpOffsetZ: nextJumpZ,
+      jumpVelocityZ: nextJumpVel,
+      landingDip: nextLandingDip,
+      motionState: nextMotionState,
+      radarActiveUntil: extraRadarUntil,
+      staminaBuffUntil: extraBuffUntil,
+      ...(activeNotification ? { notificationMessage: activeNotification } : {}),
+    });
+
+    if (isExitRoomUnlocked && lastAltarResult?.isFullyCorrect && roomLayout.exitGateBounds) {
+      const distToExit = distanceToRectMeters(
+        newPos.x,
+        newPos.y,
+        roomLayout.exitGateBounds.x,
+        roomLayout.exitGateBounds.y,
+        roomLayout.exitGateBounds.w,
+        roomLayout.exitGateBounds.h
+      );
+      if (distToExit <= 0.85) {
+        get().tryExitGate();
+      }
+    }
+  },
+
+  enterWardrobe: (wardrobeId: string) => {
+    const { roomLayout, hidingWardrobeId, isPlayerDead, isMuted, activeModal } = get();
+    if (!roomLayout || isPlayerDead || activeModal !== 'NONE') return;
+    if (hidingWardrobeId === wardrobeId) {
+      get().exitWardrobe();
+      return;
+    }
+    const wd = roomLayout.placedObjects.find((p) => p.id === wardrobeId && p.type === 'WARDROBE');
+    if (!wd) return;
+
+    if (!isMuted) soundService.playWardrobeDoor(true);
+    set({
+      hidingWardrobeId: wardrobeId,
+      motionState: 'IDLE',
+      isCrouching: false,
+      lastInteractAnimAt: Date.now(),
+      lastInteractKind: 'SEARCH',
+      notificationMessage: `🚪 [${wd.name}] 안에 숨었습니다! 괴물이 감지하지 못합니다. ([V] / [Space] / [ESC] 로 나오기)`,
+    });
+  },
+
+  exitWardrobe: () => {
+    const { hidingWardrobeId, isMuted } = get();
+    if (!hidingWardrobeId) return;
+    if (!isMuted) soundService.playWardrobeDoor(false);
+    set({
+      hidingWardrobeId: null,
+      lastInteractAnimAt: Date.now(),
+      lastInteractKind: 'UNLOCK',
+      notificationMessage: '🚪 옷장 문을 열고 다시 수장고로 나왔습니다!',
+    });
+  },
+
+  retryAfterDeath: () => {
+    const { session, currentStage } = get();
+    if (!session || !currentStage) {
+      set({ currentView: 'LOBBY', activeModal: 'NONE', isPlayerDead: false });
+      return;
+    }
+    get().selectStage(1);
+  },
+
+  freezeMonster: (durationMs = 2000) => {
+    const { monster, currentView, activeModal, isPlayerDead, isMuted } = get();
+    if (currentView !== 'GAME' || activeModal !== 'NONE' || isPlayerDead || !monster) {
+      return;
+    }
+    const now = Date.now();
+    const until = now + durationMs;
+    if (!isMuted) {
+      soundService.playCrystalChime();
+    }
+    set({
+      monster: {
+        ...monster,
+        vx: 0,
+        vy: 0,
+        frozenUntil: until,
+        thoughtLabel: `❄️ 빙결됨! (${(durationMs / 1000).toFixed(1)}s)`,
+      },
+      notificationMessage: `❄️ [6262 비밀 커맨드!] 글리치 괴물을 ${(durationMs / 1000).toFixed(0)}초간 완전히 빙결시켰습니다!`,
+    });
+  },
+
+  stepMonsterAI: (dtSeconds: number) => {
+    const {
+      currentView,
+      activeModal,
+      roomLayout,
+      session,
+      playerPos,
+      motionState,
+      isCrouching,
+      lastPickaxeSwingAt,
+      litBrazierIds,
+      isExitRoomUnlocked,
+      hidingWardrobeId,
+      isPlayerDead,
+      playerHp,
+      lastDamagedAt,
+      monster,
+      isMuted,
+    } = get();
+
+    if (currentView !== 'GAME' || !roomLayout || isPlayerDead) return;
+    // 모달이 열려 있을 때(퀴즈·제작·제단·도서 등)는 불공정 즉사를 막기 위해 괴물 일시정지
+    if (activeModal !== 'NONE') return;
+
+    const diffCfg = getDifficultyConfig(session?.difficulty);
+    const lanterns = collectSafeLanternPositions(roomLayout, litBrazierIds);
+
+    // 안전 등불 근접 여부는 괴물이 없는 난이도에서도 등불 거점 확인용으로 갱신
+    if (!diffCfg.hasMonster || !monster) {
+      let nearLantern = false;
+      for (const l of lanterns) {
+        if (Math.hypot(playerPos.x - l.x, playerPos.y - l.y) <= l.radius) {
+          nearLantern = true;
+          break;
+        }
+      }
+      if (nearLantern !== get().isNearSafeLantern) {
+        set({ isNearSafeLantern: nearLantern });
+      }
+      return;
+    }
+
+    if (!cachedMonsterNavGrid || cachedMonsterNavUnlocked !== isExitRoomUnlocked) {
+      cachedMonsterNavGrid = buildMonsterNavGrid(roomLayout, isExitRoomUnlocked);
+      cachedMonsterNavUnlocked = isExitRoomUnlocked;
+    }
+
+    const now = Date.now();
+
+    // 플레이어 실시간 속도 벡터 계산 (괴물의 도주로 예측 차단용)
+    let playerVelX = 0;
+    let playerVelY = 0;
+    if (lastPlayerSample && now > lastPlayerSample.at) {
+      const sampleDt = Math.max(0.01, (now - lastPlayerSample.at) / 1000);
+      if (sampleDt < 0.4) {
+        playerVelX = (playerPos.x - lastPlayerSample.x) / sampleDt;
+        playerVelY = (playerPos.y - lastPlayerSample.y) / sampleDt;
+      }
+    }
+    lastPlayerSample = { x: playerPos.x, y: playerPos.y, at: now };
+
+    // 플레이어 소음 발생 판정 (숙이기 이동 시 무소음 잠입 가능!)
+    if (hidingWardrobeId === null) {
+      if (now - lastPickaxeSwingAt < 260) {
+        latestNoiseEvent = {
+          x: playerPos.x,
+          y: playerPos.y,
+          radius: diffCfg.id === 'APOCALYPSE' ? 62 : 48,
+          at: lastPickaxeSwingAt,
+          kind: 'MINING',
+        };
+      } else if (motionState === 'DASH') {
+        latestNoiseEvent = {
+          x: playerPos.x,
+          y: playerPos.y,
+          radius: diffCfg.id === 'APOCALYPSE' ? 52 : 40,
+          at: now,
+          kind: 'DASH',
+        };
+      } else if (motionState === 'SPRINT') {
+        latestNoiseEvent = {
+          x: playerPos.x,
+          y: playerPos.y,
+          radius: diffCfg.id === 'APOCALYPSE' ? 44 : 34,
+          at: now,
+          kind: 'SPRINT',
+        };
+      } else if (motionState === 'JUMP') {
+        latestNoiseEvent = {
+          x: playerPos.x,
+          y: playerPos.y,
+          radius: 30,
+          at: now,
+          kind: 'JUMP',
+        };
+      }
+    }
+
+    const res = stepGlitchMonster({
+      monster,
+      playerX: playerPos.x,
+      playerY: playerPos.y,
+      playerVelX,
+      playerVelY,
+      isPlayerHiding: hidingWardrobeId !== null,
+      isPlayerCrouching: isCrouching,
+      recentNoise: latestNoiseEvent,
+      roomLayout,
+      navGrid: cachedMonsterNavGrid,
+      isExitRoomUnlocked,
+      lanterns,
+      baseSpeed: diffCfg.monsterSpeed,
+      fleeSpeed: diffCfg.monsterFleeSpeed,
+      isApocalypse: diffCfg.id === 'APOCALYPSE',
+      now,
+      dtSeconds,
+    });
+
+    // 근접 시 글리치 경고음 주기적 재생 (거리 16m 이내)
+    if (
+      res.distanceToPlayer < 16 &&
+      res.nextMonster.state !== 'FLEE' &&
+      !isMuted &&
+      now - lastGlitchPulseSoundAt > Math.max(480, res.distanceToPlayer * 110)
+    ) {
+      lastGlitchPulseSoundAt = now;
+      soundService.playGlitchPulse(1 - res.distanceToPlayer / 16);
+    }
+
+    if (res.triggeredFleeNow && !isMuted) {
+      soundService.playMonsterFlee();
+    } else if ((res.triggeredNoiseAlert || res.triggeredWardrobeSuspect) && !isMuted) {
+      soundService.playGlitchPulse(0.75);
+    }
+
+    // 피격 처리 (1.8초 무적 시간 보호)
+    if (res.hitPlayerNow && now - lastDamagedAt > 1800) {
+      const damage = diffCfg.isOneHitKill ? playerHp : 1;
+      const nextHp = Math.max(0, playerHp - damage);
+
+      if (nextHp <= 0) {
+        if (!isMuted) soundService.playPlayerDeath();
+        set({
+          monster: res.nextMonster,
+          monsterDistanceMeters: res.distanceToPlayer,
+          isNearSafeLantern: res.isPlayerInSafeLantern,
+          playerHp: 0,
+          isPlayerDead: true,
+          lastDamagedAt: now,
+          activeModal: 'GAME_OVER',
+          hidingWardrobeId: null,
+          notificationMessage: diffCfg.isOneHitKill
+            ? '💀 [멸망 즉사!] 초고속 글리치 괴물의 일격에 데이터 공간으로 소멸했습니다!'
+            : '💀 [사망!] 글리치 괴물에게 3회 피격되어 수장고에 삼켜졌습니다!',
+        });
+        return;
+      }
+
+      if (!isMuted) soundService.playMonsterHit();
+      set({
+        monster: res.nextMonster,
+        monsterDistanceMeters: res.distanceToPlayer,
+        isNearSafeLantern: res.isPlayerInSafeLantern,
+        playerHp: nextHp,
+        lastDamagedAt: now,
+        notificationMessage: `🩸 [괴물 피격!] 남은 생명력 ${nextHp} / ${diffCfg.maxPlayerHp} — 빨리 황실 등불 근처로 도망치거나 옷장에 숨으세요!`,
+      });
+      return;
+    }
+
+    let alertToast: string | undefined;
+    if (res.triggeredFleeNow) {
+      alertToast =
+        '🏮 [등불 퇴치!] 글리치 괴물이 황실 등불의 빛을 견디지 못하고 어둠 속으로 도망칩니다!';
+    } else if (res.triggeredWardrobeSuspect) {
+      alertToast =
+        '👁️ [목격 의심!] 괴물이 옷장에 숨는 모습을 보고 문 앞을 맴돌고 있습니다! 떠날 때까지 숨어 계세요!';
+    } else if (res.triggeredNoiseAlert && now - lastNoiseToastAt > 5000) {
+      lastNoiseToastAt = now;
+      alertToast =
+        '👂 [소음 감지!] 글리치 괴물이 채굴·질주 소리를 듣고 이쪽으로 급습 중입니다! ([X] 숙여 이동하면 무소음)';
+    }
+
+    set({
+      monster: res.nextMonster,
+      monsterDistanceMeters: res.distanceToPlayer,
+      isNearSafeLantern: res.isPlayerInSafeLantern,
+      ...(alertToast ? { notificationMessage: alertToast } : {}),
+    });
+  },
+
+  movePlayer: (dx, dy, isSprinting = false, dtSeconds = 1 / 60) => {
+    const { cameraMode } = get();
+    if (cameraMode === 'FIRST_PERSON') {
+      // 가상 D-Pad 또는 외부 호출: dy < 0 전진, dx > 0 우측 이동
+      get().stepPlayerPhysics({
+        forward: -dy,
+        strafe: dx,
+        wantSprint: isSprinting,
+        dtSeconds,
+      });
+    } else {
+      get().stepPlayerPhysics({
+        forward: 0,
+        strafe: 0,
+        worldDx: dx,
+        worldDy: dy,
+        wantSprint: isSprinting,
+        dtSeconds,
+      });
+    }
+  },
+
+  selectHotbarSlot: (index: number) => {
+    const clamped = Math.max(0, Math.min(8, index));
+    const prev = get().selectedHotbarIndex;
+    if (clamped === 1 && prev !== 1) {
+      set({
+        selectedHotbarIndex: clamped,
+        notificationMessage:
+          '🏮 등불을 높이 들어 전방 시야를 환하게 밝힙니다! ([1] 곡괭이 / [2] 등불)',
+      });
+    } else {
+      set({ selectedHotbarIndex: clamped });
+    }
+  },
+
+  swingPickaxe: (preferredTargetId?: string) => {
+    const {
+      roomLayout,
+      session,
+      currentStage,
+      activeRecipe,
+      playerPos,
+      playerFacing,
+      cameraMode,
+      playerYaw,
+      stamina,
+      maxStamina,
+      staminaBuffUntil,
+      pickaxeTier,
+      oreShards,
+      totalMinedCount,
+      radarActiveUntil,
+      litBrazierIds,
+      isExitRoomUnlocked,
+      isMuted,
+      activeModal,
+      currentView,
+      hidingWardrobeId,
+      isPlayerDead,
+    } = get();
+    if (
+      activeModal !== 'NONE' ||
+      currentView !== 'GAME' ||
+      !roomLayout ||
+      !session ||
+      !currentStage ||
+      hidingWardrobeId !== null ||
+      isPlayerDead
+    ) {
+      return;
+    }
+
+    const now = Date.now();
+    const baseSwingCost = pickaxeTier === 3 ? 2 : pickaxeTier === 2 ? 4 : 6;
+    const swingCost = now < staminaBuffUntil ? Math.max(1, Math.floor(baseSwingCost * 0.5)) : baseSwingCost;
+    const nextSwingStamina = stamina > swingCost ? stamina - swingCost : stamina;
+    const maxReach = pickaxeTier === 3 ? 4.0 : pickaxeTier === 2 ? 3.6 : 3.25;
+    const swingDamage = pickaxeTier;
+
+    // 전방 방향 벡터 계산 (1인칭은 정밀 시선 각도 기준, 2.5D는 4방향 기준)
+    let fdx = 0;
+    let fdy = -1;
+    if (cameraMode === 'FIRST_PERSON') {
+      fdx = Math.cos(playerYaw);
+      fdy = Math.sin(playerYaw);
+    } else if (playerFacing === 'DOWN') {
+      fdx = 0;
+      fdy = 1;
+    } else if (playerFacing === 'LEFT') {
+      fdx = -1;
+      fdy = 0;
+    } else if (playerFacing === 'RIGHT') {
+      fdx = 1;
+      fdy = 0;
+    }
+
+    const getObjDist = (o: PlacedRoomObject) =>
+      o.bounds ? distanceToRectMeters(playerPos.x, playerPos.y, o.bounds) : playerPos.distanceTo(o.position);
+
+    // 사거리 이내의 채굴 가능한 블록 탐색 (클릭 지정 블록 최우선, 그 다음 전방 블록 가중치 부여)
+    let targetBlock: PlacedRoomObject | null = null;
+    if (preferredTargetId) {
+      const explicit = roomLayout.placedObjects.find(
+        (o) =>
+          o.id === preferredTargetId &&
+          !o.isCollected &&
+          Boolean(o.blockEncased && o.blockEncased.hp > 0)
+      );
+      if (explicit && getObjDist(explicit) <= maxReach + 0.25) {
+        targetBlock = explicit;
+      }
+    }
+
+    if (!targetBlock) {
+      let bestScore = 9999;
+      for (const obj of roomLayout.placedObjects) {
+        if (obj.isCollected || !obj.blockEncased || obj.blockEncased.hp <= 0) continue;
+        const dist = getObjDist(obj);
+        if (dist > maxReach) continue;
+
+        const vx = obj.position.x - playerPos.x;
+        const vy = obj.position.y - playerPos.y;
+        const len = Math.hypot(vx, vy) || 1;
+        const dot = (vx / len) * fdx + (vy / len) * fdy;
+        const facingBonus = dot > 0.35 ? -0.95 : dot > 0.1 ? -0.35 : 0.4;
+        const score = dist + facingBonus;
+
+        if (score < bestScore) {
+          bestScore = score;
+          targetBlock = obj;
+        }
+      }
+    }
+
+    if (!targetBlock || !targetBlock.blockEncased) {
+      // 근처 석벽 타격 여부 확인 (벽에 곡괭이를 휘두르면 돌 파편 효과)
+      const probeX = playerPos.x + fdx * 0.95;
+      const probeY = playerPos.y + fdy * 0.95;
+      const hitWall = (roomLayout.walls || []).some(
+        (w) => probeX >= w.x - 0.15 && probeX <= w.x + w.w + 0.15 && probeY >= w.y - 0.15 && probeY <= w.y + w.h + 0.15
+      );
+
+      if (hitWall) {
+        if (!isMuted) soundService.playPickaxeHit(0);
+        set({
+          selectedHotbarIndex: 0,
+          lastPickaxeSwingAt: now,
+          stamina: nextSwingStamina,
+          staminaRecoveryDelayUntil: now + 240,
+          lastBlockEffect: {
+            id: now,
+            x: probeX,
+            y: probeY,
+            variant: 'STONE',
+            broken: false,
+          },
+        });
+      } else {
+        if (!isMuted) soundService.playPickaxeSwing();
+        set({
+          selectedHotbarIndex: 0,
+          lastPickaxeSwingAt: now,
+          stamina: nextSwingStamina,
+          staminaRecoveryDelayUntil: now + 200,
+        });
+      }
+      return;
+    }
+
+    // 점프 중 낙하 강타(Jump Smash) 판정 (단, 어려움·지옥·멸망 모드에서는 정확히 10회 클릭 채굴 규칙 준수!)
+    const { jumpOffsetZ } = get();
+    const diffCfg = getDifficultyConfig(session.difficulty);
+    const isTenClickMode = diffCfg.miningRequiredClicks !== null;
+    const isJumpSmash = !isTenClickMode && jumpOffsetZ >= 0.12;
+    const actualDamage = isTenClickMode
+      ? 1
+      : isJumpSmash
+      ? Math.max(swingDamage * 2 + 1, 3)
+      : swingDamage;
+
+    // 곡괭이 등급에 따른 블록 내구도 차감 (점프 강타 시 치명타 파쇄)
+    targetBlock.blockEncased.hp = Math.max(0, targetBlock.blockEncased.hp - actualDamage);
+    const crackStage = targetBlock.blockEncased.maxHp - targetBlock.blockEncased.hp;
+    const blockVariant = targetBlock.blockEncased.variant;
+    const isTimberVariant =
+      blockVariant === 'WOOD_CRATE' ||
+      blockVariant === 'ANCIENT_TIMBER' ||
+      blockVariant === 'BIRCH_TIMBER';
+
+    if (targetBlock.blockEncased.hp > 0) {
+      if (!isMuted) {
+        if (isJumpSmash) {
+          soundService.playJumpSmash();
+        } else if (isTimberVariant) {
+          soundService.playWoodChop(false);
+        } else {
+          soundService.playPickaxeHit(crackStage);
+        }
+      }
+      const chipBonus =
+        (blockVariant === 'GOLD_ORE' ||
+        blockVariant === 'JADE_VEIN' ||
+        blockVariant === 'OBSIDIAN_CRUST' ||
+        blockVariant === 'CRYSTAL_BEACON'
+          ? 1
+          : 0) + (isJumpSmash ? 1 : 0);
+      const refreshedNearest = computeNearbyInteractive(
+        playerPos,
+        roomLayout,
+        isExitRoomUnlocked,
+        cameraMode,
+        playerYaw,
+        litBrazierIds
+      );
+      set({
+        selectedHotbarIndex: 0,
+        lastPickaxeSwingAt: now,
+        stamina: nextSwingStamina,
+        staminaRecoveryDelayUntil: now + 280,
+        oreShards: oreShards + chipBonus,
+        nearbyInteractive: refreshedNearest,
+        ...(isJumpSmash
+          ? {
+              notificationMessage: `★ [점프 강타!] 공중 낙하 하중으로 파쇄 피해(-${actualDamage} HP)를 가했습니다!`,
+            }
+          : {}),
+        lastBlockEffect: {
+          id: now,
+          x: targetBlock.position.x,
+          y: targetBlock.position.y,
+          variant: blockVariant,
+          broken: false,
+        },
+      });
+      return;
+    }
+
+    // 블록 완전 파괴! (hp === 0)
+    if (!isMuted) {
+      if (isJumpSmash) {
+        soundService.playJumpSmash();
+      }
+      if (blockVariant === 'SEALED_URN') {
+        soundService.playUrnShatter();
+      } else if (isTimberVariant) {
+        soundService.playWoodChop(true);
+      } else if (
+        blockVariant === 'JADE_VEIN' ||
+        blockVariant === 'CRYSTAL_BEACON' ||
+        blockVariant === 'GOLD_ORE'
+      ) {
+        soundService.playCrystalChime();
+        soundService.playBlockBreak();
+      } else {
+        soundService.playBlockBreak();
+      }
+    }
+
+    // 비밀 단축 통로 균열 벽돌(bounds 충돌체 보유)인 경우 obstacles에서 즉시 제거하여 통로 개방!
+    let openedShortcut = false;
+    if (targetBlock.bounds && blockVariant === 'CRACKED_BRICK') {
+      const tb = targetBlock.bounds;
+      roomLayout.obstacles = roomLayout.obstacles.filter(
+        (o) =>
+          o !== tb &&
+          !(
+            Math.abs(o.x - tb.x) < 0.05 &&
+            Math.abs(o.y - tb.y) < 0.05 &&
+            Math.abs(o.w - tb.w) < 0.05 &&
+            Math.abs(o.h - tb.h) < 0.05
+          )
+      );
+      openedShortcut = true;
+    }
+
+    const shardGain = getBlockShardReward(blockVariant);
+    const nextOreShards = oreShards + shardGain;
+    const nextMinedCount = totalMinedCount + 1;
+
+    let finalStamina = nextSwingStamina;
+    let finalExhausted = get().isExhausted;
+    let finalBuffUntil = staminaBuffUntil;
+    let finalRadarUntil = radarActiveUntil;
+    let bonusSuffix = ` (💎 결정 +${shardGain})`;
+
+    if (blockVariant === 'SEALED_URN') {
+      finalStamina = Math.min(maxStamina, nextSwingStamina + 35);
+      finalExhausted = false;
+      bonusSuffix = ` (💎 결정 +${shardGain} · 스태미나 +35 회복!)`;
+    } else if (blockVariant === 'JADE_VEIN') {
+      finalStamina = Math.min(maxStamina, nextSwingStamina + 45);
+      finalExhausted = false;
+      finalBuffUntil = Math.max(staminaBuffUntil, now + 12000);
+      bonusSuffix = ` (💎 결정 +${shardGain} · 비취 생기 스태미나 회복 & 12초 활력 버프!)`;
+    } else if (blockVariant === 'CRYSTAL_BEACON') {
+      finalRadarUntil = Math.max(radarActiveUntil, now + 18000);
+      if (!isMuted) soundService.playRadarPulse();
+      bonusSuffix = ` (💎 결정 +${shardGain} · 18초간 유물·광맥 공명 레이더 자동 발동!)`;
+    }
+
+    const variantLabel = getBlockDisplayName(blockVariant);
+    let breakMessage = `⛏️ [${variantLabel}] 채굴 완료!${bonusSuffix}`;
+
+    if (targetBlock.type === 'CRAFTING_MATERIAL') {
+      const mat = targetBlock.data as CraftingMaterial;
+      mat.collected = true;
+      targetBlock.isCollected = true;
+      const alreadyOwned = session.inventory.some((i) => i.itemId === mat.materialId);
+      if (!alreadyOwned) {
         session.inventory.push({
           itemId: mat.materialId,
           itemType: 'CRAFTING_MATERIAL',
           nameKo: mat.name,
           stageId: currentStage.stageId,
+          materialRole: mat.type,
         });
+      }
+      progressRepo.saveSession(session);
+      breakMessage = `${isTimberVariant ? '🪓 원목 벌목' : '⛏️ 광맥 채굴'} 성공! [${mat.name}] 획득!${bonusSuffix}`;
+    } else if (targetBlock.type === 'CRAFTING_RECIPE') {
+      const scroll = targetBlock.data as RecipeScrollData;
+      targetBlock.isCollected = true;
+      const alreadyOwned = session.inventory.some((i) => i.itemId === scroll.recipeId);
+      if (!alreadyOwned) {
+        session.inventory.push({
+          itemId: scroll.recipeId,
+          itemType: 'CRAFTING_RECIPE',
+          nameKo: scroll.name,
+          stageId: currentStage.stageId,
+        });
+      }
+      if (activeRecipe) {
+        activeRecipe.isRecipeDiscovered = true;
+      }
+      progressRepo.saveSession(session);
+      breakMessage = `⛏️ 봉인 블록 파쇄! [${scroll.name}] 도면을 획득했습니다!${bonusSuffix}`;
+    } else if (targetBlock.type === 'HISTORICAL_OBJECT') {
+      targetBlock.isDiscovered = true;
+      const histObj = targetBlock.data as HistoricalObject;
+      const quiz = getQuizByObjectId(histObj.objectId);
+      const refreshedAfterBreak = computeNearbyInteractive(
+        playerPos,
+        roomLayout,
+        isExitRoomUnlocked,
+        cameraMode,
+        playerYaw,
+        litBrazierIds
+      );
+      if (quiz) {
+        set({
+          selectedHotbarIndex: 0,
+          lastPickaxeSwingAt: now,
+          stamina: finalStamina,
+          isExhausted: finalExhausted,
+          staminaBuffUntil: finalBuffUntil,
+          oreShards: nextOreShards,
+          totalMinedCount: nextMinedCount,
+          radarActiveUntil: finalRadarUntil,
+          session: cloneSession(session),
+          nearbyInteractive: refreshedAfterBreak,
+          activeQuiz: quiz,
+          activeQuizObject: histObj,
+          activeQuizHidingSpot: targetBlock.hidingSpotName || histObj.hidingSpotLabel,
+          lastQuizResult: null,
+          activeModal: 'QUIZ',
+          notificationMessage: `⛏️ [${variantLabel}] 파쇄! 모습을 드러낸 [${getMaskedHistoricalTitle(histObj.category)}] 감정을 시작합니다.${bonusSuffix}`,
+          lastBlockEffect: {
+            id: now,
+            x: targetBlock.position.x,
+            y: targetBlock.position.y,
+            variant: blockVariant,
+            broken: true,
+          },
+        });
+        return;
+      }
+      breakMessage = `⛏️ [${variantLabel}] 파쇄! 모습을 드러낸 [${getMaskedHistoricalTitle(histObj.category)}]을(를) 조사[V]해 감정하세요!${bonusSuffix}`;
+    } else if (targetBlock.type === 'MINEABLE_RUBBLE') {
+      targetBlock.isCollected = true;
+      const bonusMat = targetBlock.data as CraftingMaterial | undefined;
+      if (bonusMat) {
+        bonusMat.collected = true;
+        const alreadyOwned = session.inventory.some((i) => i.itemId === bonusMat.materialId);
+        if (!alreadyOwned) {
+          session.inventory.push({
+            itemId: bonusMat.materialId,
+            itemType: 'CRAFTING_MATERIAL',
+            nameKo: bonusMat.name,
+            stageId: currentStage.stageId,
+            materialRole: bonusMat.type,
+          });
+          progressRepo.saveSession(session);
+        }
+        breakMessage = `⛏️ [${variantLabel}] 파쇄! 내부의 [${bonusMat.name}]을(를) 획득했습니다!${bonusSuffix}`;
+      } else if (openedShortcut) {
+        breakMessage = `🧱 [${targetBlock.name}] 파쇄 완료! 가로막던 석벽이 무너지며 새로운 지름길이 개통되었습니다!${bonusSuffix}`;
+      } else if (blockVariant === 'SEALED_URN') {
+        breakMessage = `🏺 고대 발굴 토기를 깨뜨려 은닉 결정과 생기 회복제를 얻었습니다!${bonusSuffix}`;
+      } else if (blockVariant === 'CRYSTAL_BEACON') {
+        breakMessage = `💠 수장고 공명 수정 파쇄! 미니맵과 주변에 미발견 유물·광맥 위치가 18초간 표시됩니다!${bonusSuffix}`;
+      } else {
+        breakMessage = `${isTimberVariant ? '🪓' : '⛏️'} [${variantLabel}] 채굴 완료! 강화용 광석 결정을 획득했습니다.${bonusSuffix}`;
+      }
+    }
+
+    const refreshedNearest = computeNearbyInteractive(
+      playerPos,
+      roomLayout,
+      isExitRoomUnlocked,
+      cameraMode,
+      playerYaw,
+      litBrazierIds
+    );
+
+    set({
+      selectedHotbarIndex: 0,
+      lastPickaxeSwingAt: now,
+      stamina: finalStamina,
+      isExhausted: finalExhausted,
+      staminaBuffUntil: finalBuffUntil,
+      oreShards: nextOreShards,
+      totalMinedCount: nextMinedCount,
+      radarActiveUntil: finalRadarUntil,
+      session: cloneSession(session),
+      activeRecipe: activeRecipe ? { ...activeRecipe } : null,
+      nearbyInteractive: refreshedNearest,
+      notificationMessage: isJumpSmash ? `★ [점프 강타 치명타!] ${breakMessage}` : breakMessage,
+      lastBlockEffect: {
+        id: now,
+        x: targetBlock.position.x,
+        y: targetBlock.position.y,
+        variant: blockVariant,
+        broken: true,
+      },
+    });
+  },
+
+  upgradePickaxe: () => {
+    const { pickaxeTier, oreShards, isMuted, currentView } = get();
+    if (currentView !== 'GAME') return;
+
+    if (pickaxeTier >= 3) {
+      set({
+        notificationMessage:
+          '⛏️ 이미 최고 단계인 [Lv.3 황실 금강 흑요 곡괭이] (타격 피해 3 · 사거리 4.0m) 상태입니다!',
+      });
+      return;
+    }
+
+    const cost = pickaxeTier === 1 ? 8 : 18;
+    if (oreShards < cost) {
+      if (!isMuted) soundService.playQuizWrong();
+      set({
+        notificationMessage: `💎 곡괭이 단조 강화에 필요한 결정이 부족합니다! (보유 ${oreShards}/${cost}개) — 주변 광맥·원목·토기를 채굴[R]하세요.`,
+      });
+      return;
+    }
+
+    const nextTier = (pickaxeTier + 1) as 2 | 3;
+    if (!isMuted) soundService.playAnvilUpgrade();
+
+    const tierTitle =
+      nextTier === 2
+        ? 'Lv.2 청동·비취 강화 곡괭이 (타격 피해 2 · 석재/원목 1타 파쇄!)'
+        : 'Lv.3 황실 금강 흑요 곡괭이 (타격 피해 3 · 황금/비취 광맥 1타 즉파!)';
+
+    set({
+      oreShards: oreShards - cost,
+      pickaxeTier: nextTier,
+      selectedHotbarIndex: 0,
+      notificationMessage: `⚒️ 곡괭이 단조 강화 성공! [${tierTitle}] 장착 완료!`,
+    });
+  },
+
+  upgradeLantern: () => {
+    const { lanternTier, oreShards, isMuted, currentView } = get();
+    if (currentView !== 'GAME') return;
+
+    if (lanternTier >= 3) {
+      set({
+        notificationMessage:
+          '🏮 이미 최고 단계인 [Lv.3 태양석 성화 등불] (시야 +60% · 최대 스태미나 160) 상태입니다!',
+      });
+      return;
+    }
+
+    const cost = lanternTier === 1 ? 10 : 20;
+    if (oreShards < cost) {
+      if (!isMuted) soundService.playQuizWrong();
+      set({
+        notificationMessage: `💎 등불·최대 활력 증폭에 필요한 결정이 부족합니다! (보유 ${oreShards}/${cost}개)`,
+      });
+      return;
+    }
+
+    const nextTier = (lanternTier + 1) as 2 | 3;
+    const nextMaxStamina = nextTier === 2 ? 130 : 160;
+    if (!isMuted) soundService.playAnvilUpgrade();
+
+    const tierTitle =
+      nextTier === 2
+        ? 'Lv.2 비취 화심 등불 (조명 시야 +30% · 최대 스태미나 130)'
+        : 'Lv.3 태양석 성화 등불 (조명 시야 +60% · 최대 스태미나 160)';
+
+    set({
+      oreShards: oreShards - cost,
+      lanternTier: nextTier,
+      maxStamina: nextMaxStamina,
+      stamina: nextMaxStamina,
+      isExhausted: false,
+      staminaRecoveryDelayUntil: 0,
+      notificationMessage: `🏮 등불 & 체력 영구 증폭 완료! [${tierTitle}] 활성화 및 스태미나 100% 충전!`,
+    });
+  },
+
+  triggerRelicRadar: () => {
+    const { oreShards, radarActiveUntil, roomLayout, playerPos, isMuted, currentView } = get();
+    if (currentView !== 'GAME' || !roomLayout) return;
+
+    const now = Date.now();
+    if (radarActiveUntil - now > 5000) {
+      const remain = Math.ceil((radarActiveUntil - now) / 1000);
+      set({
+        notificationMessage: `🧭 이미 유물·광맥 공명 레이더가 가동 중입니다! (남은 시간 ${remain}초 · 미니맵[M] 확인)`,
+      });
+      return;
+    }
+
+    const cost = 5;
+    if (oreShards < cost) {
+      if (!isMuted) soundService.playQuizWrong();
+      set({
+        notificationMessage: `💎 유물 공명 탐색파 발동에는 결정 ${cost}개가 필요합니다! (현재 ${oreShards}개 · 공명 수정 기둥 채굴 시 무료 발동)`,
+      });
+      return;
+    }
+
+    if (!isMuted) soundService.playRadarPulse();
+
+    // 가장 가까운 미수집 시대 유물 방향/거리 탐색 안내
+    let nearestRelicRoom = '';
+    let nearestRelicDist = 9999;
+    for (const p of roomLayout.placedObjects) {
+      if (!p.isCollected && p.type === 'HISTORICAL_OBJECT') {
+        const d = playerPos.distanceTo(p.position);
+        if (d < nearestRelicDist) {
+          nearestRelicDist = d;
+          nearestRelicRoom = p.roomName;
+        }
+      }
+    }
+    for (const f of roomLayout.allFurniture) {
+      if (
+        f.hiddenPayload &&
+        !f.hiddenPayload.isCollected &&
+        f.hiddenPayload.payloadType === 'HISTORICAL_OBJECT'
+      ) {
+        const d = Math.hypot(playerPos.x - (f.x + f.w * 0.5), playerPos.y - (f.y + f.h * 0.5));
+        if (d < nearestRelicDist) {
+          nearestRelicDist = d;
+          nearestRelicRoom = f.roomName;
+        }
+      }
+    }
+
+    const hintSuffix =
+      nearestRelicDist < 9000
+        ? ` 가장 가까운 미수집 보물 신호: [${nearestRelicRoom}] (약 ${Math.round(nearestRelicDist)}m)`
+        : '';
+
+    set({
+      oreShards: oreShards - cost,
+      radarActiveUntil: now + 20000,
+      notificationMessage: `🧭 [유물·광맥 공명 탐색파] 20초 가동! 미니맵과 화면 나침반에 은닉 보물·광맥 위치가 표시됩니다.${hintSuffix}`,
+    });
+  },
+
+  interact: () => {
+    get().interactWithTarget();
+  },
+
+  interactWithTarget: (targetId?: string) => {
+    const {
+      nearbyInteractive,
+      roomLayout,
+      session,
+      currentStage,
+      activeRecipe,
+      playerPos,
+      cameraMode,
+      playerYaw,
+      isExitRoomUnlocked,
+      maxStamina,
+      staminaBuffUntil,
+      oreShards,
+      litBrazierIds,
+      isMuted,
+      hidingWardrobeId,
+      isPlayerDead,
+    } = get();
+    if (!roomLayout || !session || !currentStage || isPlayerDead) return;
+
+    // 이미 옷장에 숨어 있으면 상호작용 시 즉시 옷장에서 나오기
+    if (hidingWardrobeId !== null) {
+      get().exitWardrobe();
+      return;
+    }
+
+    const target = targetId
+      ? roomLayout.placedObjects.find((p) => p.id === targetId && !p.isCollected) || null
+      : nearbyInteractive;
+
+    if (!target) return;
+
+    // 아직 부서지지 않은 봉인 블록이나 암석 잔해는 상호작용 시 곡괭이 채굴로 작동
+    if ((target.blockEncased && target.blockEncased.hp > 0) || target.type === 'MINEABLE_RUBBLE') {
+      get().swingPickaxe(target.id);
+      return;
+    }
+
+    const now = Date.now();
+
+    switch (target.type) {
+      case 'WARDROBE': {
+        get().enterWardrobe(target.id);
+        break;
+      }
+      case 'LANTERN_POST': {
+        if (!isMuted) soundService.playStaminaRefresh();
+        set({
+          stamina: maxStamina,
+          isExhausted: false,
+          staminaRecoveryDelayUntil: 0,
+          lastInteractAnimAt: now,
+          lastInteractKind: 'SEARCH',
+          notificationMessage: `🏮 [${target.name}] 황실 수호 등불 빛 아래는 안전합니다! 글리치 괴물이 이 등불 근처로 오면 도망칩니다.`,
+        });
+        break;
+      }
+      case 'BRAZIER': {
+        const alreadyLit = litBrazierIds.includes(target.id);
+        if (!alreadyLit) {
+          if (!isMuted) soundService.playBrazierIgnite();
+          const nextLit = [...litBrazierIds, target.id];
+          const refreshedNearest = computeNearbyInteractive(
+            playerPos,
+            roomLayout,
+            isExitRoomUnlocked,
+            cameraMode,
+            playerYaw,
+            nextLit
+          );
+          set({
+            litBrazierIds: nextLit,
+            oreShards: oreShards + 3,
+            stamina: maxStamina,
+            isExhausted: false,
+            staminaRecoveryDelayUntil: 0,
+            staminaBuffUntil: Math.max(staminaBuffUntil, now + 15000),
+            nearbyInteractive: refreshedNearest,
+            lastInteractAnimAt: now,
+            lastInteractKind: 'CRAFT',
+            notificationMessage: `🔥 [${target.name}] 점화 완료! 구역 영구 조명 활성화 · 💎 결정 +3 · 스태미나 100% 및 15초 활력 버프!`,
+          });
+        } else {
+          if (!isMuted) soundService.playStaminaRefresh();
+          set({
+            stamina: maxStamina,
+            isExhausted: false,
+            staminaRecoveryDelayUntil: 0,
+            lastInteractAnimAt: now,
+            lastInteractKind: 'SEARCH',
+            notificationMessage: `🔥 타오르는 [${target.name}]의 성화 온기로 스태미나를 100% 회복했습니다.`,
+          });
+        }
+        break;
+      }
+      case 'FURNITURE': {
+        const furn = roomLayout.allFurniture.find((f) => f.id === target.id);
+        if (!furn) return;
+        const wasAlreadySearched = furn.isSearched;
+        furn.isSearched = true;
+        target.data = furn;
+
+        const isRestFacility =
+          furn.type === 'WATER_COOLER' || furn.type === 'BENCH' || furn.type === 'BED';
+        const isAnvil = furn.type === 'ANVIL';
+        const isLabCounter = furn.type === 'LAB_COUNTER';
+        const searchShardBonus = !wasAlreadySearched ? 1 : 0;
+
+        if (isRestFacility && !isMuted) {
+          soundService.playStaminaRefresh();
+        }
+
+        const refreshedNearest = computeNearbyInteractive(
+          playerPos,
+          roomLayout,
+          isExitRoomUnlocked,
+          cameraMode,
+          playerYaw,
+          litBrazierIds
+        );
+        set({
+          activeFurniture: { ...furn },
+          activeModal: 'FURNITURE_INSPECT',
+          nearbyInteractive: refreshedNearest,
+          oreShards: oreShards + searchShardBonus,
+          lastInteractAnimAt: now,
+          lastInteractKind: isLabCounter ? 'CRAFT' : 'SEARCH',
+          ...(isRestFacility
+            ? {
+                stamina: maxStamina,
+                isExhausted: false,
+                staminaRecoveryDelayUntil: 0,
+                staminaBuffUntil: now + 18000,
+                notificationMessage: `[${furn.name}] 수분·휴식 보충 완료! 스태미나 100% 회복 및 18초간 활력 충전 효과가 적용됩니다.`,
+              }
+            : isAnvil
+            ? {
+                notificationMessage: `⚒️ [${furn.name}] 확인! 단조 단축키 [G]로 곡괭이 강화, [H]로 등불·체력 증폭을 수행할 수 있습니다.`,
+              }
+            : isLabCounter
+            ? {
+                notificationMessage: `⚗️ [${furn.name}] 활성화! 하단 보관함 수색은 물론, 상판에서 2가지 시료를 배합해 과학 실험을 수행할 수 있습니다.`,
+              }
+            : {}),
+        });
+        break;
+      }
+      case 'HISTORICAL_OBJECT': {
+        const obj = target.data as HistoricalObject;
+        const quiz = getQuizByObjectId(obj.objectId);
+        if (quiz) {
+          set({
+            activeQuiz: quiz,
+            activeQuizObject: obj,
+            activeQuizHidingSpot: target.hidingSpotName || obj.hidingSpotLabel,
+            lastQuizResult: null,
+            activeModal: 'QUIZ',
+            lastInteractAnimAt: now,
+            lastInteractKind: 'PICKUP',
+          });
+        }
+        break;
+      }
+      case 'CRAFTING_MATERIAL': {
+        const mat = target.data as CraftingMaterial;
+        mat.collected = true;
+        target.isCollected = true;
+
+        if (!session.inventory.some((i) => i.itemId === mat.materialId)) {
+          session.inventory.push({
+            itemId: mat.materialId,
+            itemType: 'CRAFTING_MATERIAL',
+            nameKo: mat.name,
+            stageId: currentStage.stageId,
+            materialRole: mat.type,
+          });
+        }
 
         progressRepo.saveSession(session);
+        const refreshedNearest = computeNearbyInteractive(
+          playerPos,
+          roomLayout,
+          isExitRoomUnlocked,
+          cameraMode,
+          playerYaw
+        );
         set({
-          notificationMessage: `조합 재료 [${mat.name}]을(를) 획득했습니다!`,
-          nearbyInteractive: null,
+          session: cloneSession(session),
+          notificationMessage: `조합 재료 [${mat.name}]을(를) 획득했습니다! 미궁에서 제작대를 직접 찾아가 도구를 조립하세요.`,
+          nearbyInteractive: refreshedNearest,
+          lastInteractAnimAt: now,
+          lastInteractKind: 'PICKUP',
+        });
+        break;
+      }
+      case 'CRAFTING_RECIPE': {
+        const scroll = target.data as RecipeScrollData;
+        target.isCollected = true;
+
+        const alreadyOwned = session.inventory.some((i) => i.itemId === scroll.recipeId);
+        if (!alreadyOwned) {
+          session.inventory.push({
+            itemId: scroll.recipeId,
+            itemType: 'CRAFTING_RECIPE',
+            nameKo: scroll.name,
+            stageId: currentStage.stageId,
+          });
+        }
+        if (activeRecipe) {
+          activeRecipe.isRecipeDiscovered = true;
+        }
+
+        progressRepo.saveSession(session);
+        const refreshedNearest = computeNearbyInteractive(
+          playerPos,
+          roomLayout,
+          isExitRoomUnlocked,
+          cameraMode,
+          playerYaw
+        );
+        set({
+          session: cloneSession(session),
+          activeModal: 'LIBRARY_BOOK',
+          activeRecipe: activeRecipe ? { ...activeRecipe, isRecipeDiscovered: true } : null,
+          notificationMessage: `📜 [${scroll.name}]을(를) 발견했습니다! 이제 도구 제작대에서 조합법대로 도구를 조립할 수 있습니다.`,
+          nearbyInteractive: refreshedNearest,
+          lastInteractAnimAt: now,
+          lastInteractKind: 'PICKUP',
         });
         break;
       }
       case 'WORKBENCH': {
-        set({ activeModal: 'WORKBENCH', lastCraftResult: null });
+        set({ lastInteractAnimAt: now, lastInteractKind: 'CRAFT' });
+        get().openWorkbenchWithItem(null);
         break;
       }
       case 'NARROW_GAP': {
         if (!activeRecipe) return;
-        const res = craftKeyToolUseCase.retrieveKey({ recipe: activeRecipe, player: session });
-        if (res.success) {
-          progressRepo.saveSession(session);
-          set({
-            notificationMessage: res.message,
-            activeRecipe: { ...activeRecipe },
-          });
-        } else {
-          set({ notificationMessage: res.message });
-        }
+        target.isDiscovered = true;
+        set({ activeModal: 'NARROW_GAP', lastInteractAnimAt: now, lastInteractKind: 'SEARCH' });
         break;
       }
       case 'ALTAR': {
-        set({ activeModal: 'ALTAR', lastAltarResult: null });
+        set((state) => ({
+          activeModal: 'ALTAR',
+          lastInteractAnimAt: now,
+          lastInteractKind: 'SEARCH',
+          lastAltarResult: state.lastAltarResult?.isFullyCorrect ? state.lastAltarResult : null,
+        }));
+        break;
+      }
+      case 'BOOKSHELF': {
+        if (activeRecipe) {
+          activeRecipe.isRecipeDiscovered = true;
+        }
+        set({
+          activeModal: 'LIBRARY_BOOK',
+          activeRecipe: activeRecipe ? { ...activeRecipe, isRecipeDiscovered: true } : null,
+          lastInteractAnimAt: now,
+          lastInteractKind: 'SEARCH',
+          notificationMessage:
+            '📜 도서관 역사 비전서를 열람하여 2단계 인양 도구 조합법을 해독했습니다!',
+        });
+        break;
+      }
+      case 'LOCKED_DOOR': {
+        set({ lastInteractAnimAt: now, lastInteractKind: 'UNLOCK' });
+        get().unlockExitRoomDoor();
         break;
       }
       case 'EXIT_GATE': {
+        set({ lastInteractAnimAt: now, lastInteractKind: 'UNLOCK' });
         get().tryExitGate();
+        break;
+      }
+      case 'AIRBORNE_CACHE': {
+        const { jumpOffsetZ } = get();
+        if (jumpOffsetZ < 0.18) {
+          if (!isMuted) soundService.playExhaustedBreath();
+          set({
+            notificationMessage: `⚠️ [${target.name}] 상공에 부유하여 손이 닿지 않습니다! [Space] 점프로 뛰어올라 공중에서 [V/E]를 누르세요!`,
+          });
+          return;
+        }
+        target.isCollected = true;
+        if (!isMuted) {
+          soundService.playCrystalChime();
+          soundService.playItemPickup();
+        }
+        const refreshedNearest = computeNearbyInteractive(
+          playerPos,
+          roomLayout,
+          isExitRoomUnlocked,
+          cameraMode,
+          playerYaw
+        );
+        set({
+          stamina: maxStamina,
+          isExhausted: false,
+          staminaBuffUntil: now + 16000,
+          oreShards: oreShards + 6,
+          nearbyInteractive: refreshedNearest,
+          lastInteractAnimAt: now,
+          lastInteractKind: 'PICKUP',
+          notificationMessage: `✨ [공중 도약 획득!] 점프로 뛰어올라 [${target.name}]을(를) 낚아챘습니다! (결정 +6 · 활력 100% 완충 · 16초 질주 축복)`,
+        });
+        break;
+      }
+      case 'GROUND_SPIKE': {
+        set({
+          notificationMessage: '⚠️ 흑요석 바닥 가시 함정입니다! 걸어서 밟지 말고 [Space] 점프로 뛰어넘으세요!',
+        });
+        break;
+      }
+      case 'CEILING_RUNE': {
+        set({
+          notificationMessage: '🔔 천장에 매달린 공명 풍경 룬입니다! 바로 아래에서 [Space] 점프로 뛰어올라 울리세요!',
+        });
         break;
       }
     }
   },
 
+  collectFromFurniture: (furnitureId: string) => {
+    const { roomLayout, session, currentStage, playerPos, activeRecipe, isExitRoomUnlocked } = get();
+    if (!roomLayout || !session || !currentStage) return;
+
+    const furn = roomLayout.allFurniture.find((f) => f.id === furnitureId);
+    if (!furn || !furn.hiddenPayload || furn.hiddenPayload.isCollected) {
+      return;
+    }
+
+    if (furn.hiddenPayload.payloadType === 'CRAFTING_MATERIAL') {
+      const mat = furn.hiddenPayload.data as CraftingMaterial;
+      mat.collected = true;
+      furn.hiddenPayload.isCollected = true;
+      furn.isSearched = true;
+
+      if (!session.inventory.some((i) => i.itemId === mat.materialId)) {
+        session.inventory.push({
+          itemId: mat.materialId,
+          itemType: 'CRAFTING_MATERIAL',
+          nameKo: mat.name,
+          stageId: currentStage.stageId,
+          materialRole: mat.type,
+        });
+      }
+
+      progressRepo.saveSession(session);
+      const refreshedNearest = computeNearbyInteractive(
+        playerPos,
+        roomLayout,
+        isExitRoomUnlocked
+      );
+
+      const keepLabOpen = furn.type === 'LAB_COUNTER';
+      set({
+        session: cloneSession(session),
+        activeFurniture: keepLabOpen ? { ...furn } : null,
+        activeModal: keepLabOpen ? 'FURNITURE_INSPECT' : 'NONE',
+        nearbyInteractive: refreshedNearest,
+        notificationMessage: keepLabOpen
+          ? `🔍 [${furn.name}] 하단 보관함에서 조합 재료 [${mat.name}]을(를) 수거했습니다! 상판 과학 실험도 바로 수행할 수 있습니다.`
+          : `🔍 [${furn.name}] 내부에서 조합 재료 [${mat.name}]을(를) 찾아냈습니다!`,
+      });
+      return;
+    }
+
+    if (furn.hiddenPayload.payloadType === 'CRAFTING_RECIPE') {
+      const scroll = furn.hiddenPayload.data as RecipeScrollData;
+      furn.hiddenPayload.isCollected = true;
+      furn.isSearched = true;
+
+      const alreadyOwned = session.inventory.some((i) => i.itemId === scroll.recipeId);
+      if (!alreadyOwned) {
+        session.inventory.push({
+          itemId: scroll.recipeId,
+          itemType: 'CRAFTING_RECIPE',
+          nameKo: scroll.name,
+          stageId: currentStage.stageId,
+        });
+      }
+      if (activeRecipe) {
+        activeRecipe.isRecipeDiscovered = true;
+      }
+
+      progressRepo.saveSession(session);
+      const refreshedNearest = computeNearbyInteractive(
+        playerPos,
+        roomLayout,
+        isExitRoomUnlocked
+      );
+
+      set({
+        session: cloneSession(session),
+        activeFurniture: null,
+        activeModal: 'LIBRARY_BOOK',
+        activeRecipe: activeRecipe ? { ...activeRecipe, isRecipeDiscovered: true } : null,
+        nearbyInteractive: refreshedNearest,
+        notificationMessage: `📜 [${furn.name}] 내부에서 조합법 도면 [${scroll.name}]을(를) 발견했습니다!`,
+      });
+    }
+  },
+
+  startQuizFromFurniture: (furnitureId: string) => {
+    const { roomLayout } = get();
+    if (!roomLayout) return;
+
+    const furn = roomLayout.allFurniture.find((f) => f.id === furnitureId);
+    if (
+      !furn ||
+      !furn.hiddenPayload ||
+      furn.hiddenPayload.payloadType !== 'HISTORICAL_OBJECT' ||
+      furn.hiddenPayload.isCollected
+    ) {
+      return;
+    }
+
+    const obj = furn.hiddenPayload.data as HistoricalObject;
+    const quiz = getQuizByObjectId(obj.objectId);
+    if (!quiz) return;
+
+    furn.isSearched = true;
+
+    set({
+      activeFurniture: null,
+      activeQuiz: quiz,
+      activeQuizObject: obj,
+      activeQuizHidingSpot: `${furn.roomName} · ${furn.name}`,
+      lastQuizResult: null,
+      activeModal: 'QUIZ',
+    });
+  },
+
+  openNearestLabCounter: () => {
+    const { playerPos, roomLayout } = get();
+    const lab = findNearbyLabCounter(playerPos, roomLayout);
+    if (!lab) {
+      set({
+        notificationMessage:
+          '⚗️ 과학 실험대는 원격으로 열 수 없습니다. 과학·공작소 또는 조선 과학관의 실험대 가까이에서 조사[V]하세요!',
+      });
+      return;
+    }
+    get().interactWithTarget(lab.id);
+  },
+
+  runLabExperiment: (reagentA, reagentB) => {
+    const {
+      roomLayout,
+      session,
+      currentStage,
+      activeRecipe,
+      activeFurniture,
+      playerPos,
+      cameraMode,
+      playerYaw,
+      isExitRoomUnlocked,
+      stamina,
+      maxStamina,
+      staminaBuffUntil,
+      radarActiveUntil,
+      oreShards,
+      litBrazierIds,
+      completedExperimentIds,
+      lastLabRefineryAt,
+      isMuted,
+    } = get();
+
+    if (!roomLayout || !session || !currentStage) return null;
+
+    const nearLab =
+      activeFurniture?.type === 'LAB_COUNTER' || findNearbyLabCounter(playerPos, roomLayout) !== null;
+    if (!nearLab) {
+      set({
+        notificationMessage: '⚗️ 실험대 가까이에서만 과학 실험을 수행할 수 있습니다.',
+      });
+      return null;
+    }
+
+    const formula = findLabExperiment(reagentA, reagentB);
+    if (!formula) return null;
+
+    const now = Date.now();
+    const isFirstDiscovery = !completedExperimentIds.includes(formula.id);
+    const nextCompletedIds = isFirstDiscovery
+      ? [...completedExperimentIds, formula.id]
+      : completedExperimentIds;
+
+    let shardsEarned = isFirstDiscovery ? formula.firstDiscoveryShards : 0;
+    let nextStamina = stamina;
+    let nextIsExhausted = get().isExhausted;
+    let nextRecoveryDelay = get().staminaRecoveryDelayUntil;
+    let nextBuffUntil = staminaBuffUntil;
+    let nextRadarUntil = radarActiveUntil;
+    let nextDashCooldown = get().dashCooldownUntil;
+    let nextRefineryAt = lastLabRefineryAt;
+    let nextLitBraziers = litBrazierIds;
+    let nextRecipe = activeRecipe;
+    let sessionModified = false;
+    let detailMessage = formula.effectSummary;
+
+    // 가장 가까운 미수집 보물 위치 스캔 헬퍼
+    const buildNearestRelicHint = (): string => {
+      let nearestRoom = '';
+      let nearestDist = 9999;
+      for (const p of roomLayout.placedObjects) {
+        if (!p.isCollected && p.type === 'HISTORICAL_OBJECT') {
+          const d = playerPos.distanceTo(p.position);
+          if (d < nearestDist) {
+            nearestDist = d;
+            nearestRoom = p.roomName;
+          }
+        }
+      }
+      for (const f of roomLayout.allFurniture) {
+        if (
+          f.hiddenPayload &&
+          !f.hiddenPayload.isCollected &&
+          f.hiddenPayload.payloadType === 'HISTORICAL_OBJECT'
+        ) {
+          const d = Math.hypot(playerPos.x - (f.x + f.w * 0.5), playerPos.y - (f.y + f.h * 0.5));
+          if (d < nearestDist) {
+            nearestDist = d;
+            nearestRoom = f.roomName;
+          }
+        }
+      }
+      return nearestDist < 9000
+        ? ` · 가장 가까운 보물 신호: [${nearestRoom}] (약 ${Math.round(nearestDist)}m)`
+        : '';
+    };
+
+    switch (formula.effectKind) {
+      case 'SYNTH_MAGNET': {
+        const itemId = `LAB_MAGNET_${currentStage.stageId}`;
+        const itemName = '실험 합성 전자석 코어';
+        const alreadyInBag = session.inventory.some((i) => i.itemId === itemId);
+        if (!alreadyInBag) {
+          session.inventory.push({
+            itemId,
+            itemType: 'CRAFTING_MATERIAL',
+            nameKo: itemName,
+            stageId: currentStage.stageId,
+            materialRole: 'MAGNET',
+          });
+          sessionModified = true;
+          detailMessage = `🧲 [${itemName}] 합성 성공! 소지품에 등록되었으며 도구 제작대 2단계(자성 흡착부) 조립에 바로 사용할 수 있습니다.`;
+        } else {
+          nextStamina = Math.min(maxStamina, stamina + 30);
+          detailMessage = `🧲 이미 소지품에 [${itemName}]를 보유 중입니다. 도구 제작대에서 1차 도구와 결합해 보세요! (잔여 자기장으로 스태미나 +30 회복)`;
+        }
+        break;
+      }
+
+      case 'SYNTH_ROD': {
+        const itemId = `LAB_ROD_${currentStage.stageId}`;
+        const itemName = '소결 강철 실험 지지봉';
+        const alreadyInBag = session.inventory.some((i) => i.itemId === itemId);
+        if (!alreadyInBag) {
+          session.inventory.push({
+            itemId,
+            itemType: 'CRAFTING_MATERIAL',
+            nameKo: itemName,
+            stageId: currentStage.stageId,
+            materialRole: 'ROD',
+          });
+          sessionModified = true;
+          detailMessage = `🪵 [${itemName}] 주조 성공! 소지품에 등록되었으며 도구 제작대 1단계 좌측(지지대 축) 슬롯에 사용할 수 있습니다.`;
+        } else {
+          nextStamina = Math.min(maxStamina, stamina + 30);
+          detailMessage = `🪵 이미 소지품에 [${itemName}]을 보유 중입니다. 도구 제작대 좌측 슬롯에 올려 조립하세요! (열기로 스태미나 +30 회복)`;
+        }
+        break;
+      }
+
+      case 'SYNTH_CORD': {
+        const itemId = `LAB_CORD_${currentStage.stageId}`;
+        const itemName = '실험 강화 섬유 결속줄';
+        const alreadyInBag = session.inventory.some((i) => i.itemId === itemId);
+        if (!alreadyInBag) {
+          session.inventory.push({
+            itemId,
+            itemType: 'CRAFTING_MATERIAL',
+            nameKo: itemName,
+            stageId: currentStage.stageId,
+            materialRole: 'CORD',
+          });
+          sessionModified = true;
+          detailMessage = `🪢 [${itemName}] 합성 성공! 소지품에 등록되었으며 도구 제작대 1단계 우측(결속 매듭) 슬롯에 사용할 수 있습니다.`;
+        } else {
+          nextStamina = Math.min(maxStamina, stamina + 30);
+          detailMessage = `🪢 이미 소지품에 [${itemName}]을 보유 중입니다. 도구 제작대 우측 슬롯에 올려 조립하세요! (촉매 향기로 스태미나 +30 회복)`;
+        }
+        break;
+      }
+
+      case 'DECODE_OR_RADAR': {
+        const recipeItemId = `RECIPE_${currentStage.stageId}`;
+        const wasUndiscovered =
+          !activeRecipe?.isRecipeDiscovered &&
+          !session.inventory.some(
+            (i) => i.itemId === recipeItemId || i.itemType === 'CRAFTING_RECIPE'
+          );
+
+        if (!session.inventory.some((i) => i.itemId === recipeItemId)) {
+          session.inventory.push({
+            itemId: recipeItemId,
+            itemType: 'CRAFTING_RECIPE',
+            nameKo: activeRecipe
+              ? getRecipeScrollName(activeRecipe)
+              : '[조합법 도면] 실험 분광 역설계 비록',
+            stageId: currentStage.stageId,
+          });
+          sessionModified = true;
+        }
+        if (activeRecipe) {
+          activeRecipe.isRecipeDiscovered = true;
+          nextRecipe = { ...activeRecipe, isRecipeDiscovered: true };
+        }
+        nextRadarUntil = Math.max(radarActiveUntil, now + 25000);
+        const hint = buildNearestRelicHint();
+        detailMessage = wasUndiscovered
+          ? `📜 형광 분광 투시 대성공! [2단계 만능 인양기 조합법]을 역설계하여 해금하고 25초간 공명 레이더를 가동했습니다!${hint}`
+          : `🧭 분광 파장을 수장고 전역으로 증폭하여 25초간 유물·광맥 공명 레이더를 가동했습니다!${hint}`;
+        break;
+      }
+
+      case 'LONG_RADAR': {
+        nextRadarUntil = Math.max(radarActiveUntil, now + 35000);
+        detailMessage = `🧭 결정 소모 없이 35초 동안 [장거리 유물·광맥 공명 레이더]가 활성화되었습니다! 미니맵[M]과 상단 나침반을 확인하세요${buildNearestRelicHint()}`;
+        break;
+      }
+
+      case 'REFINE_SHARDS': {
+        if (isFirstDiscovery) {
+          nextRefineryAt = now;
+          detailMessage = `💎 1,300℃ 환원 불꽃 정련 대성공! 고순도 광석 결정 +${shardsEarned}개를 추출했습니다!`;
+        } else if (now - lastLabRefineryAt >= 45000) {
+          shardsEarned += 2;
+          nextRefineryAt = now;
+          detailMessage =
+            '💎 재가열 결정 정련 완료! 순수 광석 결정 +2개를 추가로 추출했습니다. (도가니 재냉각 45초)';
+        } else {
+          const remainSec = Math.ceil((45000 - (now - lastLabRefineryAt)) / 1000);
+          nextStamina = Math.min(maxStamina, stamina + 35);
+          detailMessage = `⏳ 도가니가 고열 냉각 중입니다 (${remainSec}초 후 결정 추가 추출 가능). 가마 온기로 스태미나를 +35 회복했습니다.`;
+        }
+        break;
+      }
+
+      case 'ELIXIR_VITALITY': {
+        nextStamina = maxStamina;
+        nextIsExhausted = false;
+        nextRecoveryDelay = 0;
+        nextBuffUntil = Math.max(staminaBuffUntil, now + 45000);
+        detailMessage =
+          '🌿 향약집성방 온열 강장제 완성! 스태미나가 100% 완충되고 45초 동안 질주·도약·점프 스태미나 소모가 절반으로 감소합니다!';
+        break;
+      }
+
+      case 'ARC_BRAZIER_PULSE': {
+        let nearestUnlit: PlacedRoomObject | null = null;
+        let bestDist = 9999;
+        for (const p of roomLayout.placedObjects) {
+          if (p.type === 'BRAZIER' && !litBrazierIds.includes(p.id)) {
+            const d = playerPos.distanceTo(p.position);
+            if (d < bestDist) {
+              bestDist = d;
+              nearestUnlit = p;
+            }
+          }
+        }
+        nextStamina = maxStamina;
+        nextIsExhausted = false;
+        nextRecoveryDelay = 0;
+        nextBuffUntil = Math.max(staminaBuffUntil, now + 30000);
+
+        if (nearestUnlit) {
+          nextLitBraziers = [...litBrazierIds, nearestUnlit.id];
+          shardsEarned += 3;
+          detailMessage = `⚡ 건청궁 아크 방전 파동으로 [${nearestUnlit.name}]을(를) 원격 점화(+3💎)하고 스태미나 100% 및 30초 활력 버프를 얻었습니다!`;
+        } else {
+          nextBuffUntil = Math.max(staminaBuffUntil, now + 40000);
+          detailMessage =
+            '⚡ 수장고의 모든 성화대가 점화되어 있어 아크 광휘가 전신에 충전되었습니다! (스태미나 100% + 40초 활력 버프)';
+        }
+        break;
+      }
+
+      case 'COMPASS_CALIBRATION': {
+        nextStamina = maxStamina;
+        nextIsExhausted = false;
+        nextRecoveryDelay = 0;
+        nextRadarUntil = Math.max(radarActiveUntil, now + 25000);
+        detailMessage = `🧭 윤도 자침 감쇠 보정 성공! 스태미나 100% 회복 및 25초 공명 레이더 가동${buildNearestRelicHint()}`;
+        break;
+      }
+
+      case 'BIO_DASH_BOOST': {
+        nextStamina = maxStamina;
+        nextIsExhausted = false;
+        nextRecoveryDelay = 0;
+        nextDashCooldown = 0;
+        nextBuffUntil = Math.max(staminaBuffUntil, now + 35000);
+        detailMessage =
+          '⚡ 생체 이온 각성 완료! 스태미나 100% 완충, 순간 도약[Q] 쿨타임 즉시 초기화, 35초 활력 버프가 적용되었습니다!';
+        break;
+      }
+    }
+
+    if (sessionModified) {
+      progressRepo.saveSession(session);
+    }
+
+    if (!isMuted) {
+      soundService.playLabExperiment(isFirstDiscovery);
+    }
+
+    const headline = isFirstDiscovery
+      ? `⚗️ [신규 실험식 발견 · +${shardsEarned}💎] ${formula.title}`
+      : shardsEarned > 0
+      ? `⚗️ [실험 성공 · +${shardsEarned}💎] ${formula.title}`
+      : `⚗️ [실험 재현 완료] ${formula.title}`;
+
+    const outcome: LabExperimentOutcome = {
+      experiment: formula,
+      isFirstDiscovery,
+      shardsEarned,
+      headline,
+      detailMessage,
+      timestamp: now,
+    };
+
+    const refreshedNearest = computeNearbyInteractive(
+      playerPos,
+      roomLayout,
+      isExitRoomUnlocked,
+      cameraMode,
+      playerYaw,
+      nextLitBraziers
+    );
+
+    set({
+      ...(sessionModified ? { session: cloneSession(session) } : {}),
+      ...(nextRecipe !== activeRecipe ? { activeRecipe: nextRecipe } : {}),
+      completedExperimentIds: nextCompletedIds,
+      lastLabRefineryAt: nextRefineryAt,
+      lastExperimentResult: outcome,
+      oreShards: oreShards + shardsEarned,
+      stamina: nextStamina,
+      isExhausted: nextIsExhausted,
+      staminaRecoveryDelayUntil: nextRecoveryDelay,
+      staminaBuffUntil: nextBuffUntil,
+      radarActiveUntil: nextRadarUntil,
+      dashCooldownUntil: nextDashCooldown,
+      litBrazierIds: nextLitBraziers,
+      nearbyInteractive: refreshedNearest,
+      lastInteractAnimAt: now,
+      lastInteractKind: 'CRAFT',
+      notificationMessage: `${headline} — ${detailMessage}`,
+    });
+
+    return outcome;
+  },
+
   submitQuizAnswer: (selectedOption, timeTaken) => {
-    const { activeQuiz, activeQuizObject, session, roomLayout } = get();
+    const { activeQuiz, activeQuizObject, session, roomLayout, playerPos, isExitRoomUnlocked } =
+      get();
     if (!activeQuiz || !activeQuizObject || !session) return;
 
     const result = solveQuizUseCase.execute({
@@ -297,17 +3166,29 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     if (result.isCorrect && roomLayout) {
-      // 맵 상에서 수집 처리
       const placed = roomLayout.placedObjects.find((p) => p.id === activeQuizObject.objectId);
       if (placed) placed.isCollected = true;
+
+      for (const furn of roomLayout.allFurniture) {
+        if (furn.hiddenPayload && furn.hiddenPayload.id === activeQuizObject.objectId) {
+          furn.hiddenPayload.isCollected = true;
+        }
+      }
+
       progressRepo.saveSession(session);
     }
 
+    const refreshedNearest = roomLayout
+      ? computeNearbyInteractive(playerPos, roomLayout, isExitRoomUnlocked)
+      : get().nearbyInteractive;
+
     set({
+      session: cloneSession(session),
       lastQuizResult: result,
+      nearbyInteractive: refreshedNearest,
       notificationMessage: result.isCorrect
-        ? `정답입니다! [${activeQuizObject.nameKo}]을(를) 획득했습니다.`
-        : '오답입니다. 해설을 읽고 다시 도전해 보세요.',
+        ? `✨ 정답입니다! 보물의 정체는 [${activeQuizObject.nameKo}]입니다! 이제 유물을 설치하는 복원 제단을 직접 찾아가 봉안하세요.`
+        : '오답입니다. 보물의 이름을 밝혀내지 못했습니다. 주변 단서를 확인한 뒤 다시 도전해 보세요.',
     });
   },
 
@@ -319,6 +3200,72 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (res.success) {
       progressRepo.saveSession(session);
       set({
+        session: cloneSession(session),
+        lastCraftResult: res,
+        activeRecipe: { ...activeRecipe },
+        notificationMessage: res.message,
+      });
+    } else {
+      set({ lastCraftResult: res, notificationMessage: res.message });
+    }
+  },
+
+  craftIntermediateTool: () => {
+    const { activeRecipe, session } = get();
+    if (!activeRecipe || !session) return;
+
+    const res = craftKeyToolUseCase.craftIntermediateTool({
+      recipe: activeRecipe,
+      player: session,
+    });
+    if (res.success) {
+      progressRepo.saveSession(session);
+      set({
+        session: cloneSession(session),
+        lastCraftResult: res,
+        activeRecipe: { ...activeRecipe },
+        notificationMessage: res.message,
+      });
+    } else {
+      set({ lastCraftResult: res, notificationMessage: res.message });
+    }
+  },
+
+  craftFinalItemWithTool: () => {
+    const { activeRecipe, session } = get();
+    if (!activeRecipe || !session) return;
+
+    const res = craftKeyToolUseCase.craftFinalItemWithTool({
+      recipe: activeRecipe,
+      player: session,
+    });
+    if (res.success) {
+      progressRepo.saveSession(session);
+      set({
+        session: cloneSession(session),
+        lastCraftResult: res,
+        activeRecipe: { ...activeRecipe },
+        notificationMessage: res.message,
+      });
+    } else {
+      set({ lastCraftResult: res, notificationMessage: res.message });
+    }
+  },
+
+  craftWithSlots: (item1Id: string, item2Id: string) => {
+    const { activeRecipe, session } = get();
+    if (!activeRecipe || !session) return;
+
+    const res = craftKeyToolUseCase.craftWithSlots({
+      item1Id,
+      item2Id,
+      recipe: activeRecipe,
+      player: session,
+    });
+    if (res.success) {
+      progressRepo.saveSession(session);
+      set({
+        session: cloneSession(session),
         lastCraftResult: res,
         activeRecipe: { ...activeRecipe },
         notificationMessage: res.message,
@@ -336,8 +3283,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (res.success) {
       progressRepo.saveSession(session);
       set({
+        session: cloneSession(session),
         activeRecipe: { ...activeRecipe },
-        notificationMessage: res.message,
+        notificationMessage: `${res.message} 이제 남쪽 [황실 봉인 출구실]의 잠긴 문을 열쇠로 여세요!`,
       });
     } else {
       set({ notificationMessage: res.message });
@@ -351,7 +3299,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     const obj = getObjectById(objectId);
     if (!obj) return;
 
-    // 이미 다른 슬롯에 배치되어 있다면 이전 슬롯 해제
     const newSlots = [...altarSlots];
     const prevIdx = newSlots.findIndex((s) => s?.objectId === objectId);
     if (prevIdx !== -1) {
@@ -370,7 +3317,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   verifyAltar: () => {
-    const { currentStage, altarSlots, session } = get();
+    const { currentStage, altarSlots, session, isExitRoomUnlocked, isMuted } = get();
     if (!currentStage || !session) return;
 
     const res = verifyAltarSlotsUseCase.execute({
@@ -381,24 +3328,30 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     progressRepo.saveSession(session);
+    const nextSession = cloneSession(session);
 
     if (res.isGameOverReset) {
-      // 챌린지 모드 Stage 1 전체 리셋
+      if (!isMuted) soundService.playQuizWrong();
       set({
+        session: nextSession,
         lastAltarResult: res,
         activeModal: 'RESET_ALERT',
         notificationMessage: res.message,
       });
-    } else if (res.isStageCleared) {
+    } else if (res.isFullyCorrect) {
+      if (!isMuted) soundService.playQuizCorrect();
+      const tailoredMsg = isExitRoomUnlocked
+        ? '✨ 제단 10칸 복원 완료! 이미 개방된 남쪽 [황실 봉인 출구실] 안의 출구로 들어가 탈출하세요!'
+        : res.message;
       set({
-        lastAltarResult: res,
-        currentView: currentStage.stageNumber === 10 ? 'ENDING' : 'STAGE_CLEAR',
-        activeModal: 'NONE',
-        notificationMessage: res.message,
+        session: nextSession,
+        lastAltarResult: { ...res, message: tailoredMsg },
+        notificationMessage: tailoredMsg,
       });
     } else {
-      // 일반 모드 제단 리셋
+      if (!isMuted) soundService.playQuizWrong();
       set({
+        session: nextSession,
         lastAltarResult: res,
         altarSlots: Array(10).fill(null),
         notificationMessage: res.message,
@@ -406,46 +3359,150 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
-  tryExitGate: () => {
-    const { currentStage, session, lastAltarResult } = get();
-    if (!currentStage || !session) return;
+  unlockExitRoomDoor: () => {
+    const {
+      currentStage,
+      session,
+      roomLayout,
+      playerPos,
+      isExitRoomUnlocked,
+      lastAltarResult,
+      isMuted,
+    } = get();
+    if (!currentStage || !session || !roomLayout) return;
 
-    const hasKey = session.inventory.some((i) => i.itemType === 'KEY' && i.stageId === currentStage.stageId);
-    const altarCleared = lastAltarResult?.isFullyCorrect ?? false;
+    if (isExitRoomUnlocked) {
+      set({
+        notificationMessage:
+          '🔓 이미 [황실 봉인 출구실]의 문이 열려 있습니다! 방 안으로 들어가 탈출 출구를 이용하세요.',
+      });
+      return;
+    }
+
+    const hasKey = session.inventory.some(
+      (i) => i.itemType === 'KEY' && i.stageId === currentStage.stageId
+    );
 
     if (!hasKey) {
-      set({ notificationMessage: '탈출문이 굳게 잠겨 있습니다! 협소한 틈새에서 [탈출 열쇠]를 획득해야 합니다.' });
+      if (!isMuted) soundService.playQuizWrong();
+      set({
+        notificationMessage:
+          '🔒 [황실 봉인 출구실] 방문이 굳게 잠겨 있습니다! 도서관 협소한 틈새에서 [탈출 열쇠]를 획득해 문을 여세요.',
+      });
       return;
     }
 
-    if (!altarCleared) {
-      set({ notificationMessage: '탈출 열쇠는 있으나, 10슬롯 시대 복원 제단이 아직 완성되지 않았습니다!' });
-      return;
+    // 출구방 문 잠금 해제!
+    const doorObj = roomLayout.placedObjects.find((p) => p.id === 'EXIT_ROOM_DOOR');
+    if (doorObj) {
+      doorObj.isCollected = true;
     }
 
-    // 클리어 완료
-    if (session.unlockedStageMax <= currentStage.stageNumber) {
-      session.unlockedStageMax = Math.min(10, currentStage.stageNumber + 1);
-      progressRepo.saveSession(session);
-    }
+    if (!isMuted) soundService.playKeyUnlock();
+
+    const refreshedNearest = computeNearbyInteractive(playerPos, roomLayout, true);
+    const altarCleared = lastAltarResult?.isFullyCorrect ?? false;
 
     set({
-      currentView: currentStage.stageNumber === 10 ? 'ENDING' : 'STAGE_CLEAR',
+      isExitRoomUnlocked: true,
+      nearbyInteractive: refreshedNearest,
+      notificationMessage: altarCleared
+        ? '🔓 열쇠로 [황실 봉인 출구실] 방문을 열었습니다! 이제 방 안의 [시공간 탈출 출구]로 들어가 탈출하세요!'
+        : '🔓 열쇠로 [황실 봉인 출구실] 방문을 열었습니다! (최종 탈출을 위해 중앙 대제단홀 10슬롯 복원도 완료하세요)',
+    });
+  },
+
+  tryExitGate: () => {
+    const { currentStage, session, lastAltarResult, isExitRoomUnlocked, isMuted } = get();
+    if (!currentStage || !session) return;
+
+    const hasKey = session.inventory.some(
+      (i) => i.itemType === 'KEY' && i.stageId === currentStage.stageId
+    );
+
+    if (!isExitRoomUnlocked) {
+      if (hasKey) {
+        get().unlockExitRoomDoor();
+      } else {
+        if (!isMuted) soundService.playQuizWrong();
+        set({
+          notificationMessage:
+            '🔒 출구방이 잠겨 있습니다! 먼저 협소한 틈새에서 [탈출 열쇠]를 획득해 [황실 봉인 출구실] 문을 여세요.',
+        });
+      }
+      return;
+    }
+
+    const altarCleared = lastAltarResult?.isFullyCorrect ?? false;
+
+    if (!altarCleared) {
+      if (!isMuted) soundService.playQuizWrong();
+      set({
+        notificationMessage:
+          '출구방 문은 열렸으나, 중앙 대제단홀의 [10슬롯 시대 복원 제단] 검증이 완료되어야 출구 포털이 작동합니다!',
+      });
+      return;
+    }
+
+    session.unlockedStageMax = 10;
+    progressRepo.saveSession(session);
+
+    if (!isMuted) soundService.playQuizCorrect();
+
+    set({
+      session: cloneSession(session),
+      currentView: 'ENDING',
       activeModal: 'NONE',
-      notificationMessage: `[Stage ${currentStage.stageNumber}] 완벽 탈출 성공!`,
+      notificationMessage:
+        '🏆 10대 시대 통합 대제단 복원 및 봉인 출구실 돌파 성공! 오천 년 역사를 모두 되찾았습니다!',
     });
   },
 
   nextStage: () => {
-    const { currentStage } = get();
-    if (!currentStage) return;
-    const nextNum = currentStage.stageNumber + 1;
-    if (nextNum <= 10) {
-      get().selectStage(nextNum);
-    } else {
-      set({ currentView: 'ENDING' });
-    }
+    set({ currentView: 'ENDING' });
   },
 
-  toggleMute: () => set((state) => ({ isMuted: !state.isMuted })),
+  restartUnifiedRun: () => {
+    const { session } = get();
+    if (session) {
+      session.inventory = [];
+      session.currentStageNumber = 1;
+      progressRepo.saveSession(session);
+      set({ session: cloneSession(session) });
+    }
+    get().selectStage(1);
+  },
+
+  setBgmTrack: (trackId) => {
+    const { isMuted, currentEraZoneNumber, currentView } = get();
+    const meta = BGM_TRACKS.find((t) => t.id === trackId) || BGM_TRACKS[0];
+    if (currentView === 'GAME') {
+      soundService.playBgmTrack(trackId, isMuted, currentEraZoneNumber);
+    }
+    set({
+      bgmTrackId: trackId,
+      notificationMessage:
+        currentView === 'GAME'
+          ? `♪ 배경음악 변경: [${meta.title}] — ${meta.subtitle}`
+          : get().notificationMessage,
+    });
+  },
+
+  cycleBgmTrack: () => {
+    const { bgmTrackId } = get();
+    const curIdx = BGM_TRACKS.findIndex((t) => t.id === bgmTrackId);
+    const nextTrack = BGM_TRACKS[(curIdx + 1) % BGM_TRACKS.length];
+    get().setBgmTrack(nextTrack.id);
+  },
+
+  toggleMute: () =>
+    set((state) => {
+      const nextMuted = !state.isMuted;
+      if (nextMuted) {
+        soundService.stopBgm();
+      } else if (state.currentView === 'GAME') {
+        soundService.playBgmTrack(state.bgmTrackId, false, state.currentEraZoneNumber);
+      }
+      return { isMuted: nextMuted };
+    }),
 }));

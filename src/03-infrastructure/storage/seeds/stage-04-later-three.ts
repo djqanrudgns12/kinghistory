@@ -455,7 +455,7 @@ export const STAGE_04_QUIZZES: Quiz[] = [
   },
   {
     "quizId": "S04_Q10",
-    "objectId": "S04_OBJ_04",
+    "objectId": "S04_OBJ_10",
     "stageId": "STAGE_04",
     "timeLimitSeconds": 80,
     "questionText": "927년 대구 팔공산에서 견훤의 기습으로 왕건이 대패하고 신숭겸과 김락이 전사한 전투는?",

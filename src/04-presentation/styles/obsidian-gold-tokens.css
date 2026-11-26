@@ -43,10 +43,13 @@
   --color-danger-bg: rgba(200, 82, 75, 0.16);
 
   /* ──────────────────────────────────────────────────────────────────────────
-     5. Typography System (Pretendard + 1.25 Modular Scale)
+     5. Typography System (Block Pixel Display + Pretendard Body)
      ────────────────────────────────────────────────────────────────────────── */
+  --font-pixel: 'DungGeunMo', 'Silkscreen', 'Pretendard Variable', monospace;
   --font-sans: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
-  --text-xs: 0.64rem;
+  --font-serif: 'DungGeunMo', 'Noto Serif KR', 'Pretendard Variable', serif;
+  --font-cinzel: 'Silkscreen', 'DungGeunMo', 'Cinzel', monospace;
+  --text-xs: 0.68rem;
   --text-sm: 0.8rem;
   --text-base: 1.0rem;
   --text-lg: 1.25rem;
@@ -55,16 +58,19 @@
   --text-3xl: 2.441rem;
 
   /* ──────────────────────────────────────────────────────────────────────────
-     6. Geometry, Spacing Rhythm (8px base) & Elevation
+     6. Geometry, Spacing Rhythm (8px Voxel Grid) & Block Bevel Elevation
      ────────────────────────────────────────────────────────────────────────── */
-  --radius-component: 10px;
+  --radius-component: 2px;
   --space-1: 8px;
   --space-2: 16px;
   --space-3: 24px;
   --space-4: 32px;
   --space-6: 48px;
   --space-8: 64px;
-  --shadow-elevated: 0 16px 40px -8px rgba(5, 5, 7, 0.78), 0 0 0 1px rgba(185, 154, 94, 0.18);
+  --shadow-elevated:
+    0 12px 0 rgba(4, 4, 7, 0.82),
+    inset 2px 2px 0 rgba(255, 255, 255, 0.12),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.72);
 
   /* ──────────────────────────────────────────────────────────────────────────
      7. Restrained Motion System

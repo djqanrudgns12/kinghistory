@@ -470,8 +470,11 @@ export const STAGE_01_CRAFTING: CraftingRecipe = {
       collected: false,
     },
   },
+  intermediateToolName: '칡넝쿨 묶음 나무 장대',
+  intermediateToolDesc: '물푸레나무 가지와 칡넝쿨을 단단히 엮어 만든 긴 손잡이 도구',
   craftedToolName: '자철석 인양 장대',
   narrowGapKeyDesc: '거대 매머드 화석 갈비뼈 틈새 깊은 구덩이에 떨어진 석기시대의 열쇠',
+  isToolCrafted: false,
   isCrafted: false,
   isKeyRetrieved: false,
 };

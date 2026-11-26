@@ -27,3 +27,14 @@ export interface HistoricalObjectInstance extends HistoricalObject {
   spawnY: number; // px
   cooldownUntil?: number; // performance.now() timestamp
 }
+
+/**
+ * 퀴즈 정답을 맞히기 전 보물/인물의 실제 이름(정답 스포일러)을 가리는 마스킹 명칭 반환
+ */
+export function getMaskedHistoricalTitle(category?: ObjectCategory | string): string {
+  return category === 'FIGURE' ? '정체불명의 인물 사료' : '정체불명의 보물';
+}
+
+export function getMaskedHistoricalBadge(category?: ObjectCategory | string): string {
+  return category === 'FIGURE' ? '미감정 인물' : '미감정 유물';
+}

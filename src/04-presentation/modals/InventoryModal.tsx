@@ -1,200 +1,340 @@
-// 인벤토리 모달 (보유 유물, 위인, 재료, 도구, 열쇠 열람)
+// 소지품 아카이브 모달 — Royal Obsidian Archive 디자인 (유물·위인·재료·인양 장비 카탈로그)
 
 import { useGameStore } from '../../02-application/stores/useGameStore';
+import { isPlayerNearWorkbench } from '../../02-application/use-cases/SpawnStageObjectsUseCase';
+import { classifyCraftingItemRole } from '../../01-domain/entities/CraftingRecipe';
 import { getObjectById } from '../../03-infrastructure/storage/seed-objects';
 
 export function InventoryModal() {
   const session = useGameStore((s) => s.session);
+  const activeRecipe = useGameStore((s) => s.activeRecipe);
+  const playerPos = useGameStore((s) => s.playerPos);
+  const roomLayout = useGameStore((s) => s.roomLayout);
+  const openModal = useGameStore((s) => s.openModal);
   const closeModal = useGameStore((s) => s.closeModal);
+  const setNotification = useGameStore((s) => s.setNotification);
 
   if (!session) return null;
+
+  const nearWorkbench = isPlayerNearWorkbench(playerPos, roomLayout);
+  const handleTryWorkbench = () => {
+    if (nearWorkbench) {
+      openModal('WORKBENCH');
+    } else {
+      closeModal();
+      setNotification('⚒️ 제작대는 원격으로 열 수 없습니다. 미궁에서 직접 제작대를 찾아 가까이 다가가 조사[V]하세요!');
+    }
+  };
 
   const objects = session.inventory
     .filter((i) => i.itemType === 'HISTORICAL_OBJECT')
     .map((i) => getObjectById(i.itemId))
     .filter((o): o is NonNullable<typeof o> => o !== undefined);
 
+  const recipes = session.inventory.filter((i) => i.itemType === 'CRAFTING_RECIPE');
   const materials = session.inventory.filter((i) => i.itemType === 'CRAFTING_MATERIAL');
-  const tools = session.inventory.filter((i) => i.itemType === 'CRAFTED_TOOL');
+  const tools = session.inventory.filter(
+    (i) =>
+      i.itemType === 'CRAFTED_TOOL' ||
+      i.itemType === 'INTERMEDIATE_TOOL' ||
+      i.itemType === 'FINAL_ITEM'
+  );
   const keys = session.inventory.filter((i) => i.itemType === 'KEY');
 
   return (
     <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(5, 5, 8, 0.88)',
-        backdropFilter: 'blur(8px)',
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        zIndex: 100,
-        padding: '16px',
+      className="vault-modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) closeModal();
       }}
     >
       <div
+        className="vault-panel vault-panel-ornate vault-modal-panel"
         style={{
           width: '100%',
-          maxWidth: '680px',
-          maxHeight: '85vh',
+          maxWidth: '720px',
+          maxHeight: '86vh',
           overflowY: 'auto',
-          backgroundColor: '#17171B',
-          borderRadius: '12px',
-          border: '1px solid rgba(185, 154, 94, 0.35)',
-          boxShadow: '0 24px 60px -12px rgba(0, 0, 0, 0.9)',
-          padding: '24px',
+          borderRadius: '2px',
+          padding: '28px 30px',
           color: '#F4F0E8',
           display: 'flex',
           flexDirection: 'column',
           gap: '18px',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h2 style={{ fontSize: '1.3rem', fontWeight: 700, color: '#F4F0E8' }}>
-            🎒 탐험가 인벤토리 (소지품)
-          </h2>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            paddingBottom: '14px',
+            borderBottom: '1px solid rgba(185, 154, 94, 0.18)',
+          }}
+        >
+          <div>
+            <div
+              className="font-cinzel"
+              style={{ fontSize: '0.68rem', letterSpacing: '0.16em', color: '#9A8458' }}
+            >
+              EXPLORER SATCHEL
+            </div>
+            <h2
+              className="font-serif-kr"
+              style={{ fontSize: '1.32rem', fontWeight: 800, color: '#F7F3EA', marginTop: '2px' }}
+            >
+              탐험가 소지품 목록
+            </h2>
+          </div>
           <button
             type="button"
+            className="btn-obsidian"
             onClick={closeModal}
-            style={{
-              backgroundColor: 'transparent',
-              color: '#A39E93',
-              border: 'none',
-              fontSize: '1.3rem',
-              cursor: 'pointer',
-            }}
+            style={{ padding: '6px 12px', fontSize: '0.8rem' }}
           >
-            ✕
+            닫기 <kbd className="keycap">ESC</kbd>
           </button>
         </div>
 
-        {/* 열쇠 & 특수 도구 섹션 */}
-        <div style={{ backgroundColor: '#202026', padding: '14px', borderRadius: '8px' }}>
-          <h3 style={{ fontSize: '0.9rem', color: '#B99A5E', fontWeight: 600, marginBottom: '8px' }}>
-            🗝️ 열쇠 및 인양 장비
-          </h3>
+        {/* 열쇠 · 조합법 도면 · 공작 장비 */}
+        <section
+          style={{
+            background: 'rgba(11, 11, 15, 0.72)',
+            padding: '15px 18px',
+            borderRadius: '8px',
+            border: '1px solid rgba(255, 255, 255, 0.06)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              marginBottom: '10px',
+              fontSize: '0.82rem',
+              fontWeight: 700,
+              color: '#D5B67A',
+            }}
+          >
+            <span>열쇠 · 조합법 도면 · 제작 장비</span>
+            <span className="font-cinzel" style={{ fontSize: '0.68rem', color: '#7D776B' }}>
+              KEY · BLUEPRINT · APPARATUS
+            </span>
+          </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            {recipes.map((r) => (
+              <button
+                key={r.itemId}
+                type="button"
+                onClick={() => openModal('LIBRARY_BOOK')}
+                style={{
+                  padding: '6px 12px',
+                  background: 'rgba(212, 155, 53, 0.16)',
+                  border: '1px solid #D49B35',
+                  borderRadius: '5px',
+                  fontSize: '0.82rem',
+                  color: '#F7E7BA',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                📜 {r.nameKo} (클릭 시 도면 열람)
+              </button>
+            ))}
             {keys.map((k) => (
               <span
                 key={k.itemId}
                 style={{
-                  padding: '6px 10px',
-                  backgroundColor: 'rgba(185, 154, 94, 0.2)',
-                  border: '1px solid #B99A5E',
-                  borderRadius: '6px',
+                  padding: '6px 12px',
+                  background: 'rgba(200, 168, 107, 0.16)',
+                  border: '1px solid #C8A86B',
+                  borderRadius: '5px',
                   fontSize: '0.82rem',
-                  color: '#F4F0E8',
+                  color: '#F7E7BA',
                   fontWeight: 600,
                 }}
               >
-                🔑 {k.nameKo}
+                ◆ {k.nameKo}
               </span>
             ))}
             {tools.map((t) => (
-              <span
+              <button
                 key={t.itemId}
+                type="button"
+                onClick={handleTryWorkbench}
                 style={{
-                  padding: '6px 10px',
-                  backgroundColor: 'rgba(212, 155, 53, 0.2)',
-                  border: '1px solid #D49B35',
-                  borderRadius: '6px',
+                  padding: '6px 12px',
+                  background: 'rgba(86, 179, 127, 0.14)',
+                  border: '1px solid rgba(127, 216, 162, 0.45)',
+                  borderRadius: '5px',
                   fontSize: '0.82rem',
-                  color: '#E8C582',
+                  color: '#A7F3C6',
                   fontWeight: 600,
+                  cursor: 'pointer',
                 }}
+                title={nearWorkbench ? '클릭하여 제작대에서 사용' : '제작대에 직접 다가가야 사용할 수 있습니다'}
               >
-                🛠️ {t.nameKo}
-              </span>
+                ◇ {t.nameKo}
+              </button>
             ))}
-            {keys.length === 0 && tools.length === 0 && (
-              <span style={{ fontSize: '0.82rem', color: '#888896' }}>
-                아직 제작된 도구나 획득한 열쇠가 없습니다.
+            {recipes.length === 0 && keys.length === 0 && tools.length === 0 && (
+              <span style={{ fontSize: '0.8rem', color: '#7A756B' }}>
+                보유 중인 조합법 도면, 열쇠 또는 제작 도구가 없습니다. 가구와 도서관을 수색하십시오.
               </span>
             )}
           </div>
-        </div>
+        </section>
 
-        {/* 조합 재료 섹션 */}
-        <div style={{ backgroundColor: '#202026', padding: '14px', borderRadius: '8px' }}>
-          <h3 style={{ fontSize: '0.9rem', color: '#748CAB', fontWeight: 600, marginBottom: '8px' }}>
-            💎 조합 재료 ({materials.length}/3)
-          </h3>
+        {/* 공작 재료 */}
+        <section
+          style={{
+            background: 'rgba(11, 11, 15, 0.72)',
+            padding: '15px 18px',
+            borderRadius: '8px',
+            border: '1px solid rgba(255, 255, 255, 0.06)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              marginBottom: '10px',
+              fontSize: '0.82rem',
+              fontWeight: 700,
+              color: '#E8C582',
+            }}
+          >
+            <span>수집한 공작 재료 ({materials.length})</span>
+            <span className="font-cinzel" style={{ fontSize: '0.68rem', color: '#7D776B' }}>
+              RAW MATERIALS
+            </span>
+          </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            {materials.map((m) => (
-              <span
-                key={m.itemId}
-                style={{
-                  padding: '6px 10px',
-                  backgroundColor: 'rgba(116, 140, 171, 0.15)',
-                  border: '1px solid #748CAB',
-                  borderRadius: '6px',
-                  fontSize: '0.82rem',
-                  color: '#E0E1DD',
-                }}
-              >
-                ✨ {m.nameKo}
-              </span>
-            ))}
+            {materials.map((m) => {
+              const role = activeRecipe
+                ? classifyCraftingItemRole(m, activeRecipe)
+                : m.materialRole || 'OTHER';
+              const roleLabel =
+                role === 'ROD' ? '지지대' : role === 'CORD' ? '결속끈' : role === 'MAGNET' ? '자석' : '재료';
+              const borderCol =
+                role === 'ROD'
+                  ? 'rgba(185, 154, 94, 0.45)'
+                  : role === 'CORD'
+                  ? 'rgba(78, 159, 110, 0.5)'
+                  : 'rgba(212, 155, 53, 0.5)';
+              return (
+                <button
+                  key={m.itemId}
+                  type="button"
+                  onClick={handleTryWorkbench}
+                  style={{
+                    padding: '6px 12px',
+                    background: 'rgba(28, 30, 38, 0.9)',
+                    border: `1px solid ${borderCol}`,
+                    borderRadius: '5px',
+                    fontSize: '0.82rem',
+                    color: '#EAE4D8',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                  title={nearWorkbench ? '클릭하여 제작대에서 조합' : '제작대를 직접 찾아가 가까이에서 조합할 수 있습니다'}
+                >
+                  <span style={{ fontSize: '0.7rem', color: '#B99A5E', fontWeight: 700 }}>
+                    [{roleLabel}]
+                  </span>
+                  <span>{m.nameKo}</span>
+                </button>
+              );
+            })}
             {materials.length === 0 && (
-              <span style={{ fontSize: '0.82rem', color: '#888896' }}>
-                수집된 조합 재료가 없습니다. 방 안의 푸른빛 원석/물품을 조사하세요.
+              <span style={{ fontSize: '0.8rem', color: '#7A756B' }}>
+                수집된 재료가 없습니다. 미궁 내 지지대, 결속 끈, 자성 광물을 탐색하십시오.
               </span>
             )}
           </div>
-        </div>
+        </section>
 
-        {/* 수집된 역사 유물 / 위인 목록 */}
-        <div style={{ backgroundColor: '#202026', padding: '14px', borderRadius: '8px' }}>
-          <h3 style={{ fontSize: '0.9rem', color: '#4E9F6E', fontWeight: 600, marginBottom: '8px' }}>
-            📜 수집한 역사 유물 & 위인 ({objects.length}개)
-          </h3>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '8px' }}>
+        {/* 역사 유물 & 위인 */}
+        <section
+          style={{
+            background: 'rgba(11, 11, 15, 0.72)',
+            padding: '15px 18px',
+            borderRadius: '8px',
+            border: '1px solid rgba(255, 255, 255, 0.06)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              marginBottom: '10px',
+              fontSize: '0.82rem',
+              fontWeight: 700,
+              color: '#7FD8A2',
+            }}
+          >
+            <span>감정 완료 유물 · 위인 ({objects.length})</span>
+            <span className="font-cinzel" style={{ fontSize: '0.68rem', color: '#7D776B' }}>
+              APPRAISED RECORDS
+            </span>
+          </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))',
+              gap: '8px',
+            }}
+          >
             {objects.map((obj) => (
               <div
                 key={obj.objectId}
                 style={{
-                  backgroundColor: '#191920',
-                  border: '1px solid #33333F',
+                  background: 'rgba(22, 22, 29, 0.9)',
+                  border: '1px solid rgba(185, 154, 94, 0.2)',
                   borderRadius: '6px',
-                  padding: '10px',
+                  padding: '11px 12px',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '4px',
                 }}
               >
-                <div style={{ fontSize: '0.75rem', color: '#B99A5E' }}>
-                  {obj.category === 'FIGURE' ? '👤 위인' : '🏺 유물'}
+                <span
+                  className="font-cinzel"
+                  style={{
+                    fontSize: '0.62rem',
+                    letterSpacing: '0.08em',
+                    color: obj.category === 'FIGURE' ? '#A5B4FC' : '#C8A86B',
+                  }}
+                >
+                  {obj.category === 'FIGURE' ? 'FIGURE' : 'ARTIFACT'}
+                </span>
+                <div className="font-serif-kr" style={{ fontSize: '0.9rem', fontWeight: 700 }}>
+                  {obj.nameKo}
                 </div>
-                <div style={{ fontSize: '0.88rem', fontWeight: 600 }}>{obj.nameKo}</div>
-                <div style={{ fontSize: '0.72rem', color: '#A39E93', lineHeight: 1.3 }}>
-                  {obj.historicalDesc.slice(0, 36)}...
+                <div style={{ fontSize: '0.73rem', color: '#8E887C', lineHeight: 1.4 }}>
+                  {obj.historicalDesc.slice(0, 42)}...
                 </div>
               </div>
             ))}
             {objects.length === 0 && (
-              <span style={{ fontSize: '0.82rem', color: '#888896', gridColumn: '1 / -1' }}>
-                아직 퀴즈를 풀고 수집한 유물이 없습니다.
+              <span style={{ fontSize: '0.8rem', color: '#7A756B', gridColumn: '1 / -1' }}>
+                감정 완료된 사료가 없습니다.
               </span>
             )}
           </div>
-        </div>
+        </section>
 
-        <button
-          type="button"
-          onClick={closeModal}
-          style={{
-            alignSelf: 'flex-end',
-            padding: '10px 22px',
-            backgroundColor: '#B99A5E',
-            color: '#0D0D0F',
-            border: 'none',
-            borderRadius: '6px',
-            fontWeight: 700,
-            cursor: 'pointer',
-          }}
-        >
-          닫기
-        </button>
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <button
+            type="button"
+            className="btn-imperial"
+            onClick={closeModal}
+            style={{ padding: '10px 24px', fontSize: '0.88rem' }}
+          >
+            닫기
+          </button>
+        </div>
       </div>
     </div>
   );

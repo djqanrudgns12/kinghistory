@@ -1,33 +1,35 @@
-// 80초 퀴즈 모달 (고정밀 SVG 원형 타이머 링, 4지선다, 해설 피드백)
+// 80초 역사 감정 모달 — Royal Obsidian Archive 디자인 (고정밀 원형 타이머, 4지선다 아카이브 카드, 사료 해설)
 
 import { useState, useEffect } from 'react';
 import { useGameStore } from '../../02-application/stores/useGameStore';
+import { getMaskedHistoricalTitle } from '../../01-domain/entities/HistoricalObject';
 import { soundService } from '../audio/SoundService';
 
 export function QuizModal() {
   const activeQuiz = useGameStore((s) => s.activeQuiz);
   const activeQuizObject = useGameStore((s) => s.activeQuizObject);
+  const activeQuizHidingSpot = useGameStore((s) => s.activeQuizHidingSpot);
   const lastQuizResult = useGameStore((s) => s.lastQuizResult);
   const submitQuizAnswer = useGameStore((s) => s.submitQuizAnswer);
   const closeModal = useGameStore((s) => s.closeModal);
   const isMuted = useGameStore((s) => s.isMuted);
 
-  const [timeLeft, setTimeLeft] = useState(80);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [selectedOption, setSelectedOption] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
+
+  const timeLeft = Math.max(0, 80 - elapsedSeconds);
 
   // 80초 카운트다운 타이머
   useEffect(() => {
-    if (lastQuizResult !== null) return; // 이미 제출 완료 시 정지
-
-    setTimeLeft(80);
-    setSelectedOption(null);
+    if (!activeQuiz || lastQuizResult !== null) return;
 
     const startTime = Date.now();
     const timer = setInterval(() => {
       const elapsed = Math.floor((Date.now() - startTime) / 1000);
-      const remaining = Math.max(0, 80 - elapsed);
-      setTimeLeft(remaining);
+      const clampedElapsed = Math.min(80, elapsed);
+      setElapsedSeconds(clampedElapsed);
 
+      const remaining = 80 - clampedElapsed;
       if (remaining <= 10 && remaining > 0 && !isMuted) {
         soundService.playTimerTick();
       }
@@ -47,8 +49,7 @@ export function QuizModal() {
   const handleSubmit = (option: 'A' | 'B' | 'C' | 'D') => {
     if (lastQuizResult !== null) return;
     setSelectedOption(option);
-    const timeTaken = 80 - timeLeft;
-    submitQuizAnswer(option, timeTaken);
+    submitQuizAnswer(option, elapsedSeconds);
 
     if (!isMuted) {
       if (option === activeQuiz.correctAnswer) {
@@ -59,87 +60,95 @@ export function QuizModal() {
     }
   };
 
-  // SVG 원형 타이머 계산
-  const radius = 32;
+  const radius = 30;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (timeLeft / 80) * circumference;
 
-  let timerColor = '#B99A5E';
+  let timerColor = '#C8A86B';
   if (timeLeft <= 30 && timeLeft > 10) timerColor = '#D49B35';
-  if (timeLeft <= 10) timerColor = '#C8524B';
+  if (timeLeft <= 10) timerColor = '#D6655E';
 
   return (
     <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(5, 5, 8, 0.88)',
-        backdropFilter: 'blur(8px)',
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        zIndex: 100,
-        padding: '16px',
+      className="vault-modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) closeModal();
       }}
     >
       <div
+        className="vault-panel vault-panel-ornate vault-modal-panel"
         style={{
           width: '100%',
-          maxWidth: '680px',
-          backgroundColor: '#17171B',
-          borderRadius: '12px',
-          border: '1px solid rgba(185, 154, 94, 0.35)',
-          boxShadow: '0 24px 60px -12px rgba(0, 0, 0, 0.9)',
-          padding: '28px',
+          maxWidth: '700px',
+          borderRadius: '2px',
+          padding: '30px 32px',
           color: '#F4F0E8',
           display: 'flex',
           flexDirection: 'column',
-          gap: '20px',
+          gap: '22px',
         }}
       >
-        {/* 상단 헤더: 오브젝트 정보 & 80초 타이머 */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        {/* 상단 헤더 & 80초 아카이브 링 타이머 */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            paddingBottom: '16px',
+            borderBottom: '1px solid rgba(185, 154, 94, 0.18)',
+          }}
+        >
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
               <span
+                className="font-cinzel"
                 style={{
-                  fontSize: '0.75rem',
+                  fontSize: '0.68rem',
+                  letterSpacing: '0.14em',
                   padding: '2px 8px',
-                  backgroundColor: 'rgba(185, 154, 94, 0.15)',
-                  color: '#B99A5E',
-                  borderRadius: '4px',
-                  border: '1px solid rgba(185, 154, 94, 0.3)',
-                  fontWeight: 600,
+                  background: 'rgba(200, 168, 107, 0.14)',
+                  color: '#D5B67A',
+                  borderRadius: '3px',
+                  border: '1px solid rgba(200, 168, 107, 0.35)',
+                  fontWeight: 700,
                 }}
               >
-                {activeQuizObject.category === 'FIGURE' ? '위인 조사' : '유물 감정'}
+                {activeQuizObject.category === 'FIGURE' ? 'HISTORICAL FIGURE' : 'RELIC APPRAISAL'}
               </span>
-              <span style={{ fontSize: '0.85rem', color: '#A39E93' }}>
-                발견 장소: {activeQuizObject.hidingSpotLabel}
+              <span style={{ fontSize: '0.8rem', color: '#969084' }}>
+                {activeQuizHidingSpot || activeQuizObject.hidingSpotLabel}
               </span>
             </div>
-            <h2 style={{ fontSize: '1.4rem', fontWeight: 700, marginTop: '4px', color: '#F4F0E8' }}>
-              {activeQuizObject.nameKo}
+            <h2
+              className="font-serif-kr"
+              style={{
+                fontSize: '1.45rem',
+                fontWeight: 800,
+                color: lastQuizResult?.isCorrect ? '#F7E7BA' : '#F7F3EA',
+              }}
+            >
+              {lastQuizResult?.isCorrect
+                ? activeQuizObject.nameKo
+                : `??? — ${getMaskedHistoricalTitle(activeQuizObject.category)}`}
             </h2>
           </div>
 
-          {/* 원형 SVG 타이머 링 */}
-          <div style={{ position: 'relative', width: '74px', height: '74px' }}>
-            <svg width="74" height="74" style={{ transform: 'rotate(-90deg)' }}>
+          <div style={{ position: 'relative', width: '72px', height: '72px', flexShrink: 0 }}>
+            <svg width="72" height="72" style={{ transform: 'rotate(-90deg)' }}>
               <circle
-                cx="37"
-                cy="37"
+                cx="36"
+                cy="36"
                 r={radius}
-                stroke="#2A2A35"
-                strokeWidth="6"
+                stroke="rgba(255,255,255,0.07)"
+                strokeWidth="4.5"
                 fill="transparent"
               />
               <circle
-                cx="37"
-                cy="37"
+                cx="36"
+                cy="36"
                 r={radius}
                 stroke={timerColor}
-                strokeWidth="6"
+                strokeWidth="4.5"
                 fill="transparent"
                 strokeDasharray={circumference}
                 strokeDashoffset={strokeDashoffset}
@@ -158,51 +167,59 @@ export function QuizModal() {
                 lineHeight: 1,
               }}
             >
-              <span style={{ fontSize: '1.15rem', fontWeight: 800, color: timerColor }}>
+              <span
+                className="font-cinzel tabular-nums"
+                style={{ fontSize: '1.15rem', fontWeight: 800, color: timerColor }}
+              >
                 {timeLeft}
               </span>
-              <span style={{ fontSize: '0.62rem', color: '#A39E93', marginTop: '2px' }}>초</span>
+              <span
+                className="font-cinzel"
+                style={{ fontSize: '0.55rem', color: '#8E887C', marginTop: '3px', letterSpacing: '0.08em' }}
+              >
+                SEC
+              </span>
             </div>
           </div>
         </div>
 
-        {/* 퀴즈 문제 본문 */}
+        {/* 문제 지문 */}
         <div
           style={{
-            backgroundColor: '#202026',
-            padding: '18px',
-            borderRadius: '8px',
-            borderLeft: '4px solid #B99A5E',
-            fontSize: '1.05rem',
-            lineHeight: 1.65,
+            background: 'rgba(11, 11, 15, 0.72)',
+            padding: '18px 20px',
+            borderRadius: '6px',
+            border: '1px solid rgba(185, 154, 94, 0.2)',
+            borderLeft: '3px solid #C8A86B',
+            fontSize: '1.02rem',
+            lineHeight: 1.7,
+            color: '#F2EDE3',
           }}
         >
           {activeQuiz.questionText}
         </div>
 
-        {/* 4지선다 선택지 버튼 목록 */}
+        {/* 4지선다 선택지 */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
           {activeQuiz.options.map((opt) => {
             const isSelected = selectedOption === opt.label;
             const isAnswer = opt.label === activeQuiz.correctAnswer;
             const isResultShown = lastQuizResult !== null;
 
-            let bgColor = '#202026';
-            let borderColor = '#2E2E38';
-            let textColor = '#F4F0E8';
+            let customBg: string | undefined;
+            let customBorder: string | undefined;
+            let textColor = '#EAE4D8';
 
             if (isResultShown) {
-              if (isAnswer) {
-                bgColor = 'rgba(78, 159, 110, 0.2)';
-                borderColor = '#4E9F6E';
-                textColor = '#7FD8A2';
+              if (lastQuizResult.isCorrect && isAnswer) {
+                customBg = 'rgba(78, 159, 110, 0.16)';
+                customBorder = '#5AB37E';
+                textColor = '#A7F3C6';
               } else if (isSelected && !isAnswer) {
-                bgColor = 'rgba(200, 82, 75, 0.2)';
-                borderColor = '#C8524B';
-                textColor = '#ECA39D';
+                customBg = 'rgba(200, 82, 75, 0.16)';
+                customBorder = '#D6655E';
+                textColor = '#F4B4AF';
               }
-            } else if (isSelected) {
-              borderColor = '#B99A5E';
             }
 
             return (
@@ -210,122 +227,130 @@ export function QuizModal() {
                 key={opt.label}
                 type="button"
                 disabled={isResultShown}
+                className={`select-card ${isSelected && !isResultShown ? 'is-active' : ''}`}
                 onClick={() => handleSubmit(opt.label as 'A' | 'B' | 'C' | 'D')}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   gap: '12px',
                   padding: '14px 16px',
-                  backgroundColor: bgColor,
-                  border: `1.5px solid ${borderColor}`,
-                  borderRadius: '8px',
+                  background: customBg,
+                  borderColor: customBorder,
                   color: textColor,
-                  fontSize: '0.95rem',
+                  fontSize: '0.93rem',
                   fontWeight: 500,
                   cursor: isResultShown ? 'default' : 'pointer',
                   textAlign: 'left',
-                  transition: 'all 0.18s ease',
                 }}
               >
                 <span
+                  className="font-cinzel"
                   style={{
                     display: 'flex',
                     justifyContent: 'center',
                     alignItems: 'center',
                     width: '26px',
                     height: '26px',
-                    borderRadius: '50%',
-                    backgroundColor: isAnswer && isResultShown ? '#4E9F6E' : 'rgba(185, 154, 94, 0.2)',
-                    color: isAnswer && isResultShown ? '#0D0D0F' : '#B99A5E',
-                    fontSize: '0.85rem',
-                    fontWeight: 700,
+                    borderRadius: '4px',
+                    backgroundColor:
+                      isAnswer && isResultShown && lastQuizResult.isCorrect
+                        ? '#5AB37E'
+                        : 'rgba(200, 168, 107, 0.14)',
+                    border: '1px solid rgba(200, 168, 107, 0.3)',
+                    color:
+                      isAnswer && isResultShown && lastQuizResult.isCorrect ? '#09090C' : '#D5B67A',
+                    fontSize: '0.8rem',
+                    fontWeight: 800,
+                    flexShrink: 0,
                   }}
                 >
                   {opt.label}
                 </span>
-                <span>{opt.text}</span>
+                <span style={{ lineHeight: 1.45 }}>{opt.text}</span>
               </button>
             );
           })}
         </div>
 
-        {/* 결과 피드백 및 교육용 역사 해설 패널 */}
+        {/* 감정 결과 및 유물 진명 공개 / 재도전 안내 */}
         {lastQuizResult && (
           <div
             style={{
-              backgroundColor: lastQuizResult.isCorrect
-                ? 'rgba(78, 159, 110, 0.12)'
-                : 'rgba(200, 82, 75, 0.14)',
-              border: `1px solid ${lastQuizResult.isCorrect ? '#4E9F6E' : '#C8524B'}`,
+              background: lastQuizResult.isCorrect
+                ? 'rgba(78, 159, 110, 0.1)'
+                : 'rgba(200, 82, 75, 0.12)',
+              border: `1px solid ${lastQuizResult.isCorrect ? 'rgba(90, 179, 126, 0.5)' : 'rgba(214, 101, 94, 0.5)'}`,
               borderRadius: '8px',
-              padding: '16px',
+              padding: '16px 18px',
               display: 'flex',
               flexDirection: 'column',
               gap: '10px',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '1.2rem' }}>
-                {lastQuizResult.isCorrect ? '✅ 정답입니다!' : '❌ 오답 (또는 시간 초과)'}
-              </span>
-              <span style={{ fontSize: '0.85rem', color: '#A39E93' }}>
-                정답: [{lastQuizResult.correctAnswer}]
-              </span>
-            </div>
-            <p style={{ fontSize: '0.92rem', color: '#E0DDD5', lineHeight: 1.6 }}>
-              {lastQuizResult.explanationText}
-            </p>
-            {lastQuizResult.isCorrect && (
-              <div
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span
+                className="font-serif-kr"
                 style={{
-                  fontSize: '0.82rem',
-                  color: '#7FD8A2',
-                  backgroundColor: 'rgba(78, 159, 110, 0.2)',
-                  padding: '6px 10px',
-                  borderRadius: '4px',
+                  fontSize: '1.04rem',
+                  fontWeight: 700,
+                  color: lastQuizResult.isCorrect ? '#7FD8A2' : '#ECA39D',
                 }}
               >
-                📦 [인벤토리]에 등록되었습니다! 10슬롯 복원 제단에서 배치할 수 있습니다.
-              </div>
+                {lastQuizResult.isCorrect
+                  ? `감정 성공 — 유물 진명 공개: [${activeQuizObject.nameKo}]`
+                  : '감정 실패 — 보물의 이름을 밝혀내지 못했습니다'}
+              </span>
+              {lastQuizResult.isCorrect && (
+                <span
+                  className="font-cinzel"
+                  style={{ fontSize: '0.76rem', color: '#A39E93', letterSpacing: '0.06em' }}
+                >
+                  ANSWER: {lastQuizResult.correctAnswer}
+                </span>
+              )}
+            </div>
+            {lastQuizResult.isCorrect ? (
+              <>
+                <p style={{ fontSize: '0.9rem', color: '#DDD8CD', lineHeight: 1.65 }}>
+                  {lastQuizResult.explanationText}
+                </p>
+                <div
+                  style={{
+                    fontSize: '0.8rem',
+                    color: '#9AE6B4',
+                    paddingTop: '6px',
+                    borderTop: '1px solid rgba(127, 216, 162, 0.18)',
+                  }}
+                >
+                  [{activeQuizObject.nameKo}]이(가) 소지품에 등록되었습니다. 유물을 설치하는 복원 제단을 직접 찾아가 슬롯에 봉안하십시오.
+                </div>
+              </>
+            ) : (
+              <p style={{ fontSize: '0.88rem', color: '#DDD8CD', lineHeight: 1.6 }}>
+                정답을 맞혀야만 이 보물의 진정한 이름과 역사 기록이 공개됩니다. 주변 전시관의 칠판·석판 단서를 확인한 뒤 다시 감정에 도전해 보세요.
+              </p>
             )}
           </div>
         )}
 
-        {/* 모달 닫기 버튼 */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '4px' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           {lastQuizResult ? (
             <button
               type="button"
+              className="btn-imperial"
               onClick={closeModal}
-              style={{
-                padding: '10px 24px',
-                backgroundColor: '#B99A5E',
-                color: '#0D0D0F',
-                border: 'none',
-                borderRadius: '6px',
-                fontSize: '0.95rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                transition: 'opacity 0.2s',
-              }}
+              style={{ padding: '11px 24px', fontSize: '0.92rem' }}
             >
-              확인 후 계속 탐색하기
+              탐색 재개
             </button>
           ) : (
             <button
               type="button"
+              className="btn-obsidian"
               onClick={closeModal}
-              style={{
-                padding: '8px 18px',
-                backgroundColor: 'transparent',
-                color: '#A39E93',
-                border: '1px solid #33333E',
-                borderRadius: '6px',
-                fontSize: '0.88rem',
-                cursor: 'pointer',
-              }}
+              style={{ padding: '9px 18px', fontSize: '0.85rem' }}
             >
-              닫기
+              닫기 <kbd className="keycap">ESC</kbd>
             </button>
           )}
         </div>

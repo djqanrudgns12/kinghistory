@@ -1,4 +1,4 @@
-// 150종 역사 유물·위인 대도감 및 8대 시대 연표 뷰
+// 150종 역사 유물·위인 대도감 — 황실 흑요석 수장고 아카이브 카탈로그
 
 import { useState } from 'react';
 import { useGameStore } from '../../02-application/stores/useGameStore';
@@ -27,14 +27,13 @@ export function EncyclopediaView() {
 
   return (
     <div
+      className="vault-bg"
       style={{
         minHeight: '100vh',
-        backgroundColor: '#0D0D0F',
-        color: '#F4F0E8',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        padding: '30px 20px',
+        padding: '32px 22px',
         boxSizing: 'border-box',
       }}
     >
@@ -42,73 +41,97 @@ export function EncyclopediaView() {
       <div
         style={{
           width: '100%',
-          maxWidth: '1040px',
+          maxWidth: '1080px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          marginBottom: '24px',
+          marginBottom: '26px',
         }}
       >
         <button
           type="button"
+          className="btn-obsidian"
           onClick={() => setAppView('LOBBY')}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+          수장고 로비로 복귀
+        </button>
+
+        <div
           style={{
-            padding: '8px 16px',
-            backgroundColor: '#1E1E26',
-            border: '1px solid #33333F',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            padding: '7px 14px',
+            backgroundColor: 'rgba(20, 20, 28, 0.9)',
+            border: '1px solid rgba(185, 154, 94, 0.28)',
             borderRadius: '6px',
-            color: '#A39E93',
-            fontSize: '0.85rem',
-            cursor: 'pointer',
           }}
         >
-          ← 로비로 돌아가기
-        </button>
-        <div style={{ textAlign: 'right' }}>
-          <span style={{ fontSize: '0.85rem', color: '#B99A5E', fontWeight: 600 }}>
-            수장고 도감 달성도: {collectedCount} / {ALL_OBJECTS.length} ({progressPercent}%)
-          </span>
+          <span style={{ fontSize: '0.78rem', color: '#9E988C' }}>아카이브 감정 달성도</span>
+          <strong className="tabular-nums" style={{ fontSize: '0.88rem', color: '#E8C582' }}>
+            {collectedCount} / {ALL_OBJECTS.length} ({progressPercent}%)
+          </strong>
         </div>
       </div>
 
-      {/* 헤더 */}
-      <div style={{ textAlign: 'center', maxWidth: '700px', marginBottom: '24px' }}>
-        <h1 style={{ fontSize: '2rem', fontWeight: 800, color: '#B99A5E' }}>
-          📖 황실 수장고 역사 대도감
+      {/* 타이틀 헤더 */}
+      <div style={{ textAlign: 'center', maxWidth: '720px', marginBottom: '26px' }}>
+        <div
+          className="font-cinzel"
+          style={{
+            fontSize: '0.74rem',
+            letterSpacing: '0.22em',
+            color: '#C8A86B',
+            fontWeight: 700,
+            marginBottom: '6px',
+          }}
+        >
+          IMPERIAL HISTORICAL CATALOGUE
+        </div>
+        <h1
+          className="font-serif-kr"
+          style={{ margin: 0, fontSize: '2rem', fontWeight: 800, color: '#F5F1E8' }}
+        >
+          황실 수장고 역사 대도감
         </h1>
-        <p style={{ fontSize: '0.92rem', color: '#A39E93', marginTop: '6px' }}>
-          선사시대부터 근현대까지 한반도의 역사를 수놓은 150종의 유물과 위인들의 기록
+        <p style={{ fontSize: '0.9rem', color: '#9E988C', marginTop: '8px' }}>
+          선사시대부터 근현대까지 한반도의 역사를 증명하는 150종 유물·위인 사료 총람
         </p>
       </div>
 
       {/* 필터 툴바 */}
       <div
+        className="vault-panel"
         style={{
           width: '100%',
-          maxWidth: '1040px',
-          backgroundColor: '#17171B',
-          borderRadius: '10px',
-          border: '1px solid rgba(185, 154, 94, 0.25)',
-          padding: '14px 18px',
+          maxWidth: '1080px',
+          padding: '16px 20px',
           display: 'flex',
           flexDirection: 'column',
           gap: '12px',
           marginBottom: '24px',
+          boxSizing: 'border-box',
         }}
       >
         {/* 시대 필터 */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
-          <span style={{ fontSize: '0.78rem', color: '#A39E93', marginRight: '6px' }}>시대별:</span>
+          <span style={{ fontSize: '0.76rem', color: '#9E988C', marginRight: '8px', fontWeight: 600 }}>
+            시대 구분
+          </span>
           <button
             type="button"
             onClick={() => setSelectedEra('ALL')}
             style={{
-              padding: '4px 10px',
+              padding: '5px 11px',
               borderRadius: '4px',
-              border: `1px solid ${selectedEra === 'ALL' ? '#B99A5E' : '#2A2A35'}`,
-              backgroundColor: selectedEra === 'ALL' ? 'rgba(185, 154, 94, 0.25)' : '#1F1F26',
-              color: '#F4F0E8',
+              border: `1px solid ${selectedEra === 'ALL' ? '#C8A86B' : '#2A2A36'}`,
+              backgroundColor: selectedEra === 'ALL' ? 'rgba(200, 168, 107, 0.2)' : '#16161E',
+              color: selectedEra === 'ALL' ? '#F5F1E8' : '#A69F92',
               fontSize: '0.78rem',
+              fontWeight: selectedEra === 'ALL' ? 700 : 500,
               cursor: 'pointer',
             }}
           >
@@ -120,12 +143,14 @@ export function EncyclopediaView() {
               type="button"
               onClick={() => setSelectedEra(era.eraId)}
               style={{
-                padding: '4px 10px',
+                padding: '5px 11px',
                 borderRadius: '4px',
-                border: `1px solid ${selectedEra === era.eraId ? '#B99A5E' : '#2A2A35'}`,
-                backgroundColor: selectedEra === era.eraId ? 'rgba(185, 154, 94, 0.25)' : '#1F1F26',
-                color: '#F4F0E8',
+                border: `1px solid ${selectedEra === era.eraId ? '#C8A86B' : '#2A2A36'}`,
+                backgroundColor:
+                  selectedEra === era.eraId ? 'rgba(200, 168, 107, 0.2)' : '#16161E',
+                color: selectedEra === era.eraId ? '#F5F1E8' : '#A69F92',
                 fontSize: '0.78rem',
+                fontWeight: selectedEra === era.eraId ? 700 : 500,
                 cursor: 'pointer',
               }}
             >
@@ -134,25 +159,29 @@ export function EncyclopediaView() {
           ))}
         </div>
 
-        {/* 카테고리 필터 */}
+        {/* 분류 필터 */}
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <span style={{ fontSize: '0.78rem', color: '#A39E93', marginRight: '6px' }}>분류:</span>
+          <span style={{ fontSize: '0.76rem', color: '#9E988C', marginRight: '8px', fontWeight: 600 }}>
+            사료 유형
+          </span>
           {(['ALL', 'ARTIFACT', 'FIGURE'] as const).map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setSelectedCategory(cat)}
               style={{
-                padding: '4px 12px',
+                padding: '5px 13px',
                 borderRadius: '4px',
-                border: `1px solid ${selectedCategory === cat ? '#D49B35' : '#2A2A35'}`,
-                backgroundColor: selectedCategory === cat ? 'rgba(212, 155, 53, 0.2)' : '#1F1F26',
-                color: '#F4F0E8',
+                border: `1px solid ${selectedCategory === cat ? '#C8A86B' : '#2A2A36'}`,
+                backgroundColor:
+                  selectedCategory === cat ? 'rgba(200, 168, 107, 0.18)' : '#16161E',
+                color: selectedCategory === cat ? '#E8C582' : '#A69F92',
                 fontSize: '0.78rem',
+                fontWeight: selectedCategory === cat ? 700 : 500,
                 cursor: 'pointer',
               }}
             >
-              {cat === 'ALL' ? '전체' : cat === 'ARTIFACT' ? '🏺 유물' : '👤 위인'}
+              {cat === 'ALL' ? '전체 사료' : cat === 'ARTIFACT' ? '시대 유물' : '역사 인물'}
             </button>
           ))}
         </div>
@@ -162,68 +191,101 @@ export function EncyclopediaView() {
       <div
         style={{
           width: '100%',
-          maxWidth: '1040px',
+          maxWidth: '1080px',
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(195px, 1fr))',
           gap: '12px',
-          marginBottom: '40px',
+          marginBottom: '44px',
         }}
       >
         {filteredObjects.map((obj) => {
           const isCollected = collectedSet.has(obj.objectId);
+          const isFigure = obj.category === 'FIGURE';
 
           return (
             <div
               key={obj.objectId}
-              onClick={() => setInspectingObject(obj)}
+              onClick={() => {
+                if (isCollected) {
+                  setInspectingObject(obj);
+                }
+              }}
               style={{
-                backgroundColor: isCollected ? '#1C1C24' : '#141418',
-                border: `1.5px solid ${isCollected ? 'rgba(185, 154, 94, 0.35)' : '#26262E'}`,
+                backgroundColor: isCollected ? 'rgba(24, 24, 32, 0.92)' : 'rgba(16, 16, 22, 0.72)',
+                border: `1px solid ${isCollected ? 'rgba(200, 168, 107, 0.36)' : 'rgba(255, 255, 255, 0.06)'}`,
                 borderRadius: '8px',
-                padding: '14px',
+                padding: '15px',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '8px',
-                cursor: 'pointer',
-                opacity: isCollected ? 1 : 0.45,
-                transition: 'all 0.18s ease',
+                cursor: isCollected ? 'pointer' : 'not-allowed',
+                opacity: isCollected ? 1 : 0.5,
+                transition: 'border-color 0.16s ease, transform 0.16s ease',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '1.2rem' }}>
-                  {obj.category === 'FIGURE' ? '👤' : '🏺'}
-                </span>
                 <span
                   style={{
-                    fontSize: '0.65rem',
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                    backgroundColor: isCollected ? 'rgba(78, 159, 110, 0.2)' : 'rgba(200, 82, 75, 0.2)',
-                    color: isCollected ? '#7FD8A2' : '#ECA39D',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    fontSize: '0.68rem',
+                    color: isFigure ? '#B4C6FC' : '#E6CCA0',
                     fontWeight: 600,
                   }}
                 >
-                  {isCollected ? '해금' : '미발견'}
+                  {isFigure ? (
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <circle cx="12" cy="8" r="3.5" />
+                      <path d="M5.5 20a6.5 6.5 0 0 1 13 0" />
+                    </svg>
+                  ) : (
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <polygon points="12 3 15 9.5 21 12 15 14.5 12 21 9 14.5 3 12 9 9.5" />
+                    </svg>
+                  )}
+                  {isFigure ? '인물' : '유물'}
+                </span>
+
+                <span
+                  style={{
+                    fontSize: '0.64rem',
+                    padding: '2px 7px',
+                    borderRadius: '3px',
+                    backgroundColor: isCollected
+                      ? 'rgba(78, 159, 110, 0.18)'
+                      : 'rgba(255, 255, 255, 0.05)',
+                    color: isCollected ? '#7FD8A2' : '#8A8478',
+                    fontWeight: 700,
+                  }}
+                >
+                  {isCollected ? '보존됨' : '미감정'}
                 </span>
               </div>
 
-              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#F4F0E8' }}>
-                {isCollected ? obj.nameKo : '??? (미지의 유물)'}
+              <div
+                className="font-serif-kr"
+                style={{ fontSize: '0.94rem', fontWeight: 700, color: '#F5F1E8' }}
+              >
+                {isCollected ? obj.nameKo : '미감정 봉인 사료'}
               </div>
 
-              <div style={{ fontSize: '0.72rem', color: '#A39E93' }}>
+              <div style={{ fontSize: '0.74rem', color: '#9E988C', lineHeight: 1.5 }}>
                 {isCollected
-                  ? obj.historicalDesc.slice(0, 38) + '...'
-                  : '방탈출 퀴즈를 풀어 도감에 등록하세요.'}
+                  ? obj.historicalDesc.slice(0, 40) + '...'
+                  : '밀실 수색 및 감정 퀴즈 통과 시 기록이 복원됩니다.'}
               </div>
             </div>
           );
         })}
       </div>
 
-      {/* 유물 상세 감정 팝업 모달 */}
-      {inspectingObject && (
+      {/* 유물 상세 감정서 모달 (감정 완료된 사료만 열람 가능) */}
+      {inspectingObject && collectedSet.has(inspectingObject.objectId) && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInspectingObject(null);
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -233,17 +295,15 @@ export function EncyclopediaView() {
             justifyContent: 'center',
             alignItems: 'center',
             zIndex: 110,
-            padding: '16px',
+            padding: '18px',
           }}
         >
           <div
+            className="vault-panel-ornate vault-fade-in"
             style={{
               width: '100%',
               maxWidth: '560px',
-              backgroundColor: '#17171B',
-              borderRadius: '12px',
-              border: '1.5px solid #B99A5E',
-              padding: '28px',
+              padding: '30px 32px',
               color: '#F4F0E8',
               display: 'flex',
               flexDirection: 'column',
@@ -253,68 +313,63 @@ export function EncyclopediaView() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span
                 style={{
-                  fontSize: '0.78rem',
-                  padding: '3px 8px',
-                  backgroundColor: 'rgba(185, 154, 94, 0.2)',
-                  color: '#B99A5E',
+                  fontSize: '0.74rem',
+                  padding: '3px 10px',
+                  backgroundColor: 'rgba(200, 168, 107, 0.16)',
+                  border: '1px solid rgba(200, 168, 107, 0.35)',
+                  color: '#E8C582',
                   borderRadius: '4px',
-                  fontWeight: 600,
+                  fontWeight: 700,
                 }}
               >
-                {inspectingObject.category === 'FIGURE' ? '위인 상세' : '유물 감정서'}
+                {inspectingObject.category === 'FIGURE' ? '역사 인물 열전' : '황실 유물 감정서'}
               </span>
               <button
                 type="button"
+                className="btn-obsidian"
                 onClick={() => setInspectingObject(null)}
-                style={{
-                  backgroundColor: 'transparent',
-                  color: '#A39E93',
-                  border: 'none',
-                  fontSize: '1.3rem',
-                  cursor: 'pointer',
-                }}
+                style={{ padding: '4px 10px', fontSize: '0.78rem' }}
               >
-                ✕
+                닫기
               </button>
             </div>
 
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 800 }}>
+            <h2
+              className="font-serif-kr"
+              style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800, color: '#F5F1E8' }}
+            >
               {inspectingObject.nameKo}
             </h2>
 
             <div
               style={{
-                backgroundColor: '#202026',
-                padding: '16px',
-                borderRadius: '8px',
+                backgroundColor: 'rgba(14, 14, 20, 0.88)',
+                border: '1px solid rgba(185, 154, 94, 0.22)',
+                padding: '16px 18px',
+                borderRadius: '6px',
                 fontSize: '0.92rem',
-                lineHeight: 1.65,
+                lineHeight: 1.7,
                 color: '#E0DDD5',
               }}
             >
               {inspectingObject.historicalDesc}
             </div>
 
-            <div style={{ fontSize: '0.8rem', color: '#A39E93' }}>
-              시대 소속: <strong>{inspectingObject.actualEraId}</strong> · 은폐 위치: <strong>{inspectingObject.hidingSpotLabel}</strong>
+            <div style={{ fontSize: '0.8rem', color: '#9E988C' }}>
+              시대 분류: <strong style={{ color: '#E8C582' }}>{inspectingObject.actualEraId}</strong>
+              {'  ·  '}보존 기록처: <strong style={{ color: '#D4CFC5' }}>{inspectingObject.hidingSpotLabel}</strong>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setInspectingObject(null)}
-              style={{
-                alignSelf: 'flex-end',
-                padding: '10px 20px',
-                backgroundColor: '#B99A5E',
-                color: '#0D0D0F',
-                border: 'none',
-                borderRadius: '6px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              닫기
-            </button>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn-imperial"
+                onClick={() => setInspectingObject(null)}
+                style={{ padding: '9px 22px', fontSize: '0.86rem' }}
+              >
+                확인 완료
+              </button>
+            </div>
           </div>
         </div>
       )}

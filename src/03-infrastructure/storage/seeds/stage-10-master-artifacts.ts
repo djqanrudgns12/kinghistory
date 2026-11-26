@@ -95,7 +95,7 @@ export const STAGE_10_OBJECTS: HistoricalObject[] = [
     "spriteAssetKey": "sprite_hunminjeongeum"
   },
   {
-    "objectId": "S01_OBJ_08",
+    "objectId": "S10_OBJ_08",
     "stageId": "STAGE_10",
     "actualEraId": "ERA_06_JOSEON",
     "category": "ARTIFACT",

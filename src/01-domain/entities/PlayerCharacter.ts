@@ -158,7 +158,8 @@ export interface InventoryItem {
     | 'CRAFTED_TOOL'
     | 'INTERMEDIATE_TOOL'
     | 'FINAL_ITEM'
-    | 'KEY';
+    | 'KEY'
+    | 'PUZZLE_PIECE';
   nameKo: string;
   stageId: string;
   materialRole?: 'ROD' | 'CORD' | 'MAGNET';

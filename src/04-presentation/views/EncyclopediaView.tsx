@@ -1,6 +1,8 @@
-// 150종 역사 유물·위인 대도감 — 황실 흑요석 수장고 아카이브 카탈로그
+// 150종 역사 유물·위인 대도감 — 학교의 비밀이야기 아카이브 카탈로그
 
 import { useState } from 'react';
+import { APP_NAME, APP_VERSION_LABEL } from '../../01-domain/constants/appMetadata';
+import { AppIcon } from '../components/AppIcon';
 import { useGameStore } from '../../02-application/stores/useGameStore';
 import { ALL_OBJECTS } from '../../03-infrastructure/storage/seed-objects';
 import { ERAS_SEED } from '../../03-infrastructure/storage/seed-eras';
@@ -78,7 +80,19 @@ export function EncyclopediaView() {
       </div>
 
       {/* 타이틀 헤더 */}
-      <div style={{ textAlign: 'center', maxWidth: '720px', marginBottom: '26px' }}>
+      <div
+        style={{
+          textAlign: 'center',
+          maxWidth: '720px',
+          marginBottom: '26px',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+        }}
+      >
+        <div style={{ marginBottom: '12px' }}>
+          <AppIcon size={48} glow />
+        </div>
         <div
           className="font-cinzel"
           style={{
@@ -89,13 +103,13 @@ export function EncyclopediaView() {
             marginBottom: '6px',
           }}
         >
-          IMPERIAL HISTORICAL CATALOGUE
+          {APP_NAME} · HISTORICAL CATALOGUE · {APP_VERSION_LABEL}
         </div>
         <h1
           className="font-serif-kr"
           style={{ margin: 0, fontSize: '2rem', fontWeight: 800, color: '#F5F1E8' }}
         >
-          황실 수장고 역사 대도감
+          {APP_NAME} 역사 대도감
         </h1>
         <p style={{ fontSize: '0.9rem', color: '#9E988C', marginTop: '8px' }}>
           선사시대부터 근현대까지 한반도의 역사를 증명하는 150종 유물·위인 사료 총람

@@ -1,6 +1,7 @@
 // 인게임 메인 뷰 — 절제된 황실 옵시디언 상단 커맨드 바 + 풀스크린 2.5D 미궁 뷰포트 + 물리 키캡 가이드
 
 import { useEffect, useState } from 'react';
+import { APP_NAME, APP_VERSION_LABEL } from '../../01-domain/constants/appMetadata';
 import { useGameStore } from '../../02-application/stores/useGameStore';
 import {
   isPlayerNearAltar,
@@ -18,6 +19,7 @@ import { ResetAlertModal } from '../modals/ResetAlertModal';
 import { LibraryBookModal } from '../modals/LibraryBookModal';
 import { FurnitureInspectModal } from '../modals/FurnitureInspectModal';
 import { WardrobeModal } from '../modals/WardrobeModal';
+import { AppIcon } from '../components/AppIcon';
 import { soundService, BGM_TRACKS } from '../audio/SoundService';
 
 export function GameView() {
@@ -36,6 +38,7 @@ export function GameView() {
   const oreShards = useGameStore((s) => s.oreShards);
   const pickaxeTier = useGameStore((s) => s.pickaxeTier);
   const isExitRoomUnlocked = useGameStore((s) => s.isExitRoomUnlocked);
+  const isSecretRoom26Unlocked = useGameStore((s) => s.isSecretRoom26Unlocked);
   const hidingWardrobeId = useGameStore((s) => s.hidingWardrobeId);
   const isPlayerDead = useGameStore((s) => s.isPlayerDead);
 
@@ -115,6 +118,7 @@ export function GameView() {
         (i.itemType === 'CRAFTING_RECIPE' && i.stageId === currentStage.stageId)
     );
   const occupiedAltarCount = altarSlots.filter((s) => s !== null).length;
+  const puzzlePieceCount = session.inventory.filter((i) => i.itemType === 'PUZZLE_PIECE').length;
 
   return (
     <div
@@ -164,7 +168,8 @@ export function GameView() {
 
           <span style={{ width: '1px', height: '24px', backgroundColor: 'rgba(185, 154, 94, 0.2)' }} />
 
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <AppIcon size={28} variant="favicon" />
             <span
               className="font-cinzel tabular-nums"
               style={{
@@ -174,7 +179,7 @@ export function GameView() {
                 color: '#C8A86B',
               }}
             >
-              IMPERIAL OBSIDIAN VAULT · 단일 통합 대미궁
+              {APP_NAME} · {APP_VERSION_LABEL}
             </span>
             <span
               className="font-serif-kr"
@@ -232,6 +237,38 @@ export function GameView() {
               }}
             >
               {occupiedAltarCount}/10
+            </strong>
+          </div>
+
+          {/* 26번 비밀의 방 퍼즐 4조각 수집 게이지 */}
+          <div
+            className="mc-slot"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '5px 10px',
+              fontSize: '0.75rem',
+              borderColor: isSecretRoom26Unlocked
+                ? 'rgba(104, 211, 145, 0.7)'
+                : puzzlePieceCount >= 4
+                ? 'rgba(246, 224, 94, 0.8)'
+                : 'rgba(183, 148, 244, 0.55)',
+            }}
+            title="맵 4곳에 숨겨진 퍼즐 조각을 모두 모으면 남쪽 [26번방 · 비밀의 방]에 들어갈 수 있습니다."
+          >
+            <span style={{ color: '#D6BCFA', fontWeight: 700 }}>🧩 26번방</span>
+            <strong
+              className="font-cinzel tabular-nums"
+              style={{
+                color: isSecretRoom26Unlocked
+                  ? '#68D391'
+                  : puzzlePieceCount >= 4
+                  ? '#FAF089'
+                  : '#E9D8FD',
+              }}
+            >
+              {isSecretRoom26Unlocked ? '개방!' : `${puzzlePieceCount}/4`}
             </strong>
           </div>
 

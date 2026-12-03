@@ -1,5 +1,6 @@
-// 스테이지 클리어 뷰 — 황실 흑요석 수장고 봉인 해제 기록장
+// 스테이지 클리어 뷰 — 학교의 비밀이야기 봉인 해제 기록장
 
+import { APP_NAME, APP_VERSION_LABEL } from '../../01-domain/constants/appMetadata';
 import { useGameStore } from '../../02-application/stores/useGameStore';
 
 export function StageClearView() {
@@ -68,7 +69,7 @@ export function StageClearView() {
             letterSpacing: '0.18em',
           }}
         >
-          GATE {String(currentStage.stageNumber).padStart(2, '0')} · RESTORATION COMPLETE
+          {APP_NAME} · GATE {String(currentStage.stageNumber).padStart(2, '0')} · {APP_VERSION_LABEL}
         </span>
 
         <div>
@@ -121,7 +122,7 @@ export function StageClearView() {
         </div>
 
         <p style={{ margin: 0, fontSize: '0.88rem', color: '#A69F92', lineHeight: 1.65 }}>
-          황실 수장고의 모든 봉인을 해제하고 유물 복원을 완수하여 대정문으로 탈출했습니다!
+          {APP_NAME}의 모든 봉인을 해제하고 유물 복원을 완수하여 대정문으로 탈출했습니다!
         </p>
 
         <div style={{ display: 'flex', gap: '12px', width: '100%', marginTop: '6px' }}>

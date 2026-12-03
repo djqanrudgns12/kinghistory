@@ -185,6 +185,7 @@ function computeNearbyInteractive(
       obj.type === 'HISTORICAL_OBJECT' ||
       obj.type === 'CRAFTING_MATERIAL' ||
       obj.type === 'CRAFTING_RECIPE' ||
+      obj.type === 'PUZZLE_PIECE' ||
       obj.type === 'MINEABLE_RUBBLE' ||
       obj.type === 'BRAZIER' ||
       obj.type === 'WARDROBE' ||
@@ -198,6 +199,8 @@ function computeNearbyInteractive(
       if (obj.type === 'WARDROBE') {
         // 긴급 은신 옷장은 괴물 추격 중 즉각 숨을 수 있도록 높은 우선순위 부여
         priorityPenalty = -3.2;
+      } else if (obj.type === 'PUZZLE_PIECE') {
+        priorityPenalty = -4.2;
       } else if (
         obj.type === 'CRAFTING_MATERIAL' ||
         obj.type === 'CRAFTING_RECIPE' ||
@@ -220,6 +223,7 @@ function computeNearbyInteractive(
         obj.type === 'NARROW_GAP' ||
         obj.type === 'BOOKSHELF' ||
         obj.type === 'LOCKED_DOOR' ||
+        obj.type === 'SECRET_ROOM_DOOR' ||
         obj.type === 'EXIT_GATE'
       ) {
         priorityPenalty = -2.4;
@@ -294,6 +298,7 @@ export interface GameState {
   nearbyInteractive: PlacedRoomObject | null;
   currentRoomName: string;
   isExitRoomUnlocked: boolean;
+  isSecretRoom26Unlocked: boolean;
 
   // 스태미나 & 캐릭터 모션 물리 상태
   stamina: number;
@@ -444,8 +449,9 @@ export interface GameState {
   removeFromAltar: (slotIndex: number) => void;
   verifyAltar: () => void;
 
-  // 잠긴 출구방 개방 & 스테이지 탈출 & 오디오 제어
+  // 잠긴 출구방·26번 비밀의 방 개방 & 스테이지 탈출 & 오디오 제어
   unlockExitRoomDoor: () => void;
+  unlockSecretRoom26Door: () => void;
   tryExitGate: () => void;
   nextStage: () => void;
   restartUnifiedRun: () => void;
@@ -474,6 +480,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   nearbyInteractive: null,
   currentRoomName: '황실 수장고 중앙 대광장 (통합 허브)',
   isExitRoomUnlocked: false,
+  isSecretRoom26Unlocked: false,
 
   stamina: 100,
   maxStamina: 100,
@@ -736,6 +743,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       currentRoomName: '황실 수장고 중앙 대광장 (통합 허브)',
       currentEraZoneNumber: 0,
       isExitRoomUnlocked: false,
+      isSecretRoom26Unlocked: false,
       workbenchPreloadItemId: null,
       activeFurniture: null,
       completedExperimentIds: [],
@@ -1066,6 +1074,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeModal,
       currentView,
       isExitRoomUnlocked,
+      isSecretRoom26Unlocked,
       lastAltarResult,
       stamina,
       maxStamina,
@@ -1107,7 +1116,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const isDashing = now < dashUntil;
     const hasBuff = now < staminaBuffUntil;
 
-    // 1. 이동 방향 벡터 산출 (1인칭 카메라 기준 vs 월드 기준)
+    // 1. 이동 방향 벡터 산출 (1인칭 카메라 기준 vs 월드 기준 — 아날로그 조이스틱 기울기 크기 0~1 보존)
     let moveDx = 0;
     let moveDy = 0;
     if (isDashing) {
@@ -1119,21 +1128,24 @@ export const useGameStore = create<GameState>((set, get) => ({
       (Math.abs(worldDx) > 0.001 || Math.abs(worldDy) > 0.001)
     ) {
       const len = Math.hypot(worldDx, worldDy) || 1;
-      moveDx = worldDx / len;
-      moveDy = worldDy / len;
+      const mag = Math.min(1, len);
+      moveDx = (worldDx / len) * mag;
+      moveDy = (worldDy / len) * mag;
     } else if (Math.abs(forward) > 0.001 || Math.abs(strafe) > 0.001) {
       if (cameraMode === 'FIRST_PERSON') {
         const rx = Math.cos(playerYaw) * forward + -Math.sin(playerYaw) * strafe;
         const ry = Math.sin(playerYaw) * forward + Math.cos(playerYaw) * strafe;
         const len = Math.hypot(rx, ry) || 1;
-        moveDx = rx / len;
-        moveDy = ry / len;
+        const mag = Math.min(1, len);
+        moveDx = (rx / len) * mag;
+        moveDy = (ry / len) * mag;
       } else {
         const rx = strafe;
         const ry = -forward;
         const len = Math.hypot(rx, ry) || 1;
-        moveDx = rx / len;
-        moveDy = ry / len;
+        const mag = Math.min(1, len);
+        moveDx = (rx / len) * mag;
+        moveDy = (ry / len) * mag;
       }
     }
 
@@ -1246,9 +1258,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     const canCrawlUnderLowArch = isCrouching && !isDashing && nextJumpZ < 0.15;
     let blockedByLowArch = false;
     let touchedLockedExitDoor = false;
+    let touchedLockedSecret26Door = false;
     const hasExitKey = Boolean(
       session?.inventory.some((i) => i.itemType === 'KEY')
     );
+    const puzzlePieceCount =
+      session?.inventory.filter((i) => i.itemType === 'PUZZLE_PIECE').length ?? 0;
+    const hasAllPuzzlePieces = puzzlePieceCount >= 4;
 
     const collidesWithSolids = (x: number, y: number) => {
       for (const w of walls) {
@@ -1276,6 +1292,19 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (distX * distX + distY * distY < radius * radius) {
           touchedLockedExitDoor = true;
           if (!hasExitKey) {
+            return true;
+          }
+        }
+      }
+      if (!isSecretRoom26Unlocked && roomLayout.secretRoomDoorBounds) {
+        const sRect = roomLayout.secretRoomDoorBounds;
+        const closestX = Math.max(sRect.x, Math.min(x, sRect.x + sRect.w));
+        const closestY = Math.max(sRect.y, Math.min(y, sRect.y + sRect.h));
+        const distX = x - closestX;
+        const distY = y - closestY;
+        if (distX * distX + distY * distY < radius * radius) {
+          touchedLockedSecret26Door = true;
+          if (!hasAllPuzzlePieces) {
             return true;
           }
         }
@@ -1509,6 +1538,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         lastLowArchHintAt = now;
         lowArchNotification =
           '🔒 [⑫ 황실 봉인 출구실] 잠긴 문입니다! 심층 도서관 안쪽 [협소한 틈새]에서 인양 도구로 마스터 열쇠를 먼저 획득하세요.';
+      }
+    } else if (touchedLockedSecret26Door && !isSecretRoom26Unlocked) {
+      if (hasAllPuzzlePieces) {
+        get().unlockSecretRoom26Door();
+      } else if (now - lastLowArchHintAt > 2500) {
+        lastLowArchHintAt = now;
+        lowArchNotification = `🔒 [26번방 · 비밀의 방] 봉인문입니다! 맵 4곳에 숨겨진 퍼즐 조각 4개를 모두 모아야 입장할 수 있습니다. (현재 ${puzzlePieceCount}/4개)`;
       }
     }
 
@@ -2656,6 +2692,52 @@ export const useGameStore = create<GameState>((set, get) => ({
         get().unlockExitRoomDoor();
         break;
       }
+      case 'SECRET_ROOM_DOOR': {
+        set({ lastInteractAnimAt: now, lastInteractKind: 'UNLOCK' });
+        get().unlockSecretRoom26Door();
+        break;
+      }
+      case 'PUZZLE_PIECE': {
+        target.isCollected = true;
+        if (!session.inventory.some((i) => i.itemId === target.id)) {
+          session.inventory.push({
+            itemId: target.id,
+            itemType: 'PUZZLE_PIECE',
+            nameKo: target.name,
+            stageId: currentStage.stageId,
+          });
+        }
+        progressRepo.saveSession(session);
+        const collectedCount = session.inventory.filter(
+          (i) => i.itemType === 'PUZZLE_PIECE'
+        ).length;
+        if (!isMuted) {
+          soundService.playItemPickup();
+          soundService.playCrystalChime();
+          if (collectedCount >= 4) {
+            soundService.playQuizCorrect();
+          }
+        }
+        const refreshedNearest = computeNearbyInteractive(
+          playerPos,
+          roomLayout,
+          isExitRoomUnlocked,
+          cameraMode,
+          playerYaw,
+          litBrazierIds
+        );
+        set({
+          session: cloneSession(session),
+          nearbyInteractive: refreshedNearest,
+          lastInteractAnimAt: now,
+          lastInteractKind: 'PICKUP',
+          notificationMessage:
+            collectedCount >= 4
+              ? `✨ [퍼즐 조각 4/4 완성!] ${target.name} 획득! 이제 남쪽 [26번방 · 비밀의 방] 봉인문으로 가서 입장하세요!`
+              : `🧩 [퍼즐 조각 획득 (${collectedCount}/4)] ${target.name} — 4개를 모두 모으면 남쪽 [26번방 · 비밀의 방]에 들어갈 수 있습니다!`,
+        });
+        break;
+      }
       case 'EXIT_GATE': {
         set({ lastInteractAnimAt: now, lastInteractKind: 'UNLOCK' });
         get().tryExitGate();
@@ -3409,6 +3491,78 @@ export const useGameStore = create<GameState>((set, get) => ({
       notificationMessage: altarCleared
         ? '🔓 열쇠로 [황실 봉인 출구실] 방문을 열었습니다! 이제 방 안의 [시공간 탈출 출구]로 들어가 탈출하세요!'
         : '🔓 열쇠로 [황실 봉인 출구실] 방문을 열었습니다! (최종 탈출을 위해 중앙 대제단홀 10슬롯 복원도 완료하세요)',
+    });
+  },
+
+  unlockSecretRoom26Door: () => {
+    const {
+      currentStage,
+      session,
+      roomLayout,
+      playerPos,
+      isExitRoomUnlocked,
+      isSecretRoom26Unlocked,
+      cameraMode,
+      playerYaw,
+      litBrazierIds,
+      oreShards,
+      maxStamina,
+      maxPlayerHp,
+      staminaBuffUntil,
+      radarActiveUntil,
+      isMuted,
+    } = get();
+    if (!currentStage || !session || !roomLayout) return;
+
+    if (isSecretRoom26Unlocked) {
+      set({
+        notificationMessage:
+          '🔓 이미 [26번방 · 비밀의 방]의 문이 열려 있습니다! 안으로 들어가 비밀 보물과 비록을 확인하세요.',
+      });
+      return;
+    }
+
+    const puzzleCount = session.inventory.filter((i) => i.itemType === 'PUZZLE_PIECE').length;
+    if (puzzleCount < 4) {
+      if (!isMuted) soundService.playQuizWrong();
+      set({
+        notificationMessage: `🔒 [26번방 · 비밀의 방] 봉인문입니다! 맵 곳곳에 흩어진 퍼즐 조각 4개를 모두 모아야 열 수 있습니다. (현재 ${puzzleCount}/4개)`,
+      });
+      return;
+    }
+
+    const doorObj = roomLayout.placedObjects.find((p) => p.id === 'SECRET_ROOM_26_DOOR');
+    if (doorObj) {
+      doorObj.isCollected = true;
+    }
+
+    if (!isMuted) {
+      soundService.playKeyUnlock();
+      soundService.playCrystalChime();
+    }
+
+    const now = Date.now();
+    const refreshedNearest = computeNearbyInteractive(
+      playerPos,
+      roomLayout,
+      isExitRoomUnlocked,
+      cameraMode,
+      playerYaw,
+      litBrazierIds
+    );
+
+    set({
+      isSecretRoom26Unlocked: true,
+      oreShards: oreShards + 15,
+      stamina: maxStamina,
+      isExhausted: false,
+      staminaRecoveryDelayUntil: 0,
+      staminaBuffUntil: Math.max(staminaBuffUntil, now + 45000),
+      radarActiveUntil: Math.max(radarActiveUntil, now + 30000),
+      playerHp: maxPlayerHp,
+      nearbyInteractive: refreshedNearest,
+      notificationMessage:
+        '🔓 [26번방 · 비밀의 방 개방!] 퍼즐 4조각이 하나로 공명하며 비밀의 방이 열렸습니다! (+15💎 · 체력·활력 완충 · 30초 레이더)',
     });
   },
 

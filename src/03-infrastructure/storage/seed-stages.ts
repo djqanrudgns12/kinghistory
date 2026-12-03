@@ -132,7 +132,7 @@ export const UNIFIED_STAGE: Stage = {
   stageId: 'STAGE_01',
   stageNumber: 1,
   eraId: 'ERA_MASTER_ARTIFACTS',
-  stageTitle: '황실 수장고의 비밀 — 단일 통합 대미궁',
+  stageTitle: '학교의 비밀이야기 — 단일 통합 대미궁',
   mapWidthMeters: 240,
   mapHeightMeters: 170,
   narrowGapType: 'IMPERIAL_CHRONICLE_FISSURE',

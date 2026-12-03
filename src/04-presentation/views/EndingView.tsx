@@ -1,5 +1,6 @@
-// 최종 엔딩 에필로그 뷰 — 황실 흑요석 수장고 수호 인증서
+// 최종 엔딩 에필로그 뷰 — 학교의 비밀이야기 수호 인증서
 
+import { APP_NAME, APP_VERSION_LABEL } from '../../01-domain/constants/appMetadata';
 import { useGameStore } from '../../02-application/stores/useGameStore';
 import { getDifficultyConfig } from '../../01-domain/entities/PlayerCharacter';
 
@@ -71,14 +72,14 @@ export function EndingView() {
             letterSpacing: '0.2em',
           }}
         >
-          ROYAL OBSIDIAN ARCHIVE · GRAND FINALE
+          {APP_NAME} · GRAND FINALE · {APP_VERSION_LABEL}
         </div>
 
         <h1
           className="font-serif-kr"
           style={{ margin: 0, fontSize: '2.05rem', fontWeight: 800, lineHeight: 1.38 }}
         >
-          황실 수장고의 모든 봉인을 복원한
+          {APP_NAME}의 모든 봉인을 복원한
           <br />
           <span className="vault-gold-text">오천 년 역사의 수호자</span>
         </h1>
@@ -114,7 +115,7 @@ export function EndingView() {
               letterSpacing: '0.04em',
             }}
           >
-            ◆ 황실 역사 수장고 수호 인증서 ◆
+            ◆ {APP_NAME} 역사 수호 인증서 ({APP_VERSION_LABEL}) ◆
           </div>
 
           <div

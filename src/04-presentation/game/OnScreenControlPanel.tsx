@@ -79,6 +79,14 @@ function getItemVisualMeta(
       bgColor: 'rgba(236, 201, 75, 0.28)',
     };
   }
+  if (item.itemType === 'PUZZLE_PIECE') {
+    return {
+      icon: '🧩',
+      badge: '퍼즐',
+      borderColor: '#B794F4',
+      bgColor: 'rgba(183, 148, 244, 0.28)',
+    };
+  }
   return {
     icon: '🏺',
     badge: '유물',

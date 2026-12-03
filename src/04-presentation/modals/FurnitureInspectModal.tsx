@@ -1,12 +1,19 @@
-// 배치 가구·사물 수색 및 단서 조사 모달 (은닉 유물·재료 수거, 칠판 시대 요약, 게시판 구역별 단서 현황)
+// 배치 가구·사물 수색 및 단서 조사 모달 (은닉 유물·재료 수거, 칠판 시대 요약, 게시판 구역별 단서 현황, 과학 실험대 시료 배합 실험)
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useGameStore } from '../../02-application/stores/useGameStore';
 import type { RecipeScrollData } from '../../02-application/use-cases/SpawnStageObjectsUseCase';
 import { ERAS_SEED } from '../../03-infrastructure/storage/seed-eras';
 import type { HistoricalObject } from '../../01-domain/entities/HistoricalObject';
 import { getMaskedHistoricalTitle } from '../../01-domain/entities/HistoricalObject';
 import type { CraftingMaterial } from '../../01-domain/entities/CraftingRecipe';
+import {
+  LAB_EXPERIMENTS,
+  LAB_REAGENTS,
+  findLabExperiment,
+  getLabReagentById,
+  type LabReagentId,
+} from '../../01-domain/entities/LabExperiment';
 import { soundService } from '../audio/SoundService';
 
 function getMaterialBadge(mat: CraftingMaterial): { code: string; label: string; color: string } {
@@ -27,9 +34,16 @@ export function FurnitureInspectModal() {
   const roomLayout = useGameStore((s) => s.roomLayout);
   const currentStage = useGameStore((s) => s.currentStage);
   const isMuted = useGameStore((s) => s.isMuted);
+  const completedExperimentIds = useGameStore((s) => s.completedExperimentIds);
+  const lastExperimentResult = useGameStore((s) => s.lastExperimentResult);
   const collectFromFurniture = useGameStore((s) => s.collectFromFurniture);
   const startQuizFromFurniture = useGameStore((s) => s.startQuizFromFurniture);
+  const runLabExperiment = useGameStore((s) => s.runLabExperiment);
   const closeModal = useGameStore((s) => s.closeModal);
+
+  const [reagentSlotA, setReagentSlotA] = useState<LabReagentId | null>(null);
+  const [reagentSlotB, setReagentSlotB] = useState<LabReagentId | null>(null);
+  const [isLabReacting, setIsLabReacting] = useState(false);
 
   const readyAtRef = useRef<number>(0);
 
@@ -53,10 +67,18 @@ export function FurnitureInspectModal() {
         e.code === 'Enter';
 
       if (!isActionKey) return;
+
+      // 실험대에서는 미수거 아이템이 없을 때 실수로 Space/Enter로 창이 닫히지 않도록 보호 ([V] 또는 [ESC]로 닫기)
+      const payload = activeFurniture.hiddenPayload;
+      const isLabWithoutPayload =
+        activeFurniture.type === 'LAB_COUNTER' && (!payload || payload.isCollected);
+      if (isLabWithoutPayload && (e.code === 'Space' || e.code === 'Enter')) {
+        return;
+      }
+
       e.preventDefault();
       e.stopPropagation();
 
-      const payload = activeFurniture.hiddenPayload;
       if (payload && !payload.isCollected) {
         if (
           payload.payloadType === 'CRAFTING_MATERIAL' ||
@@ -133,6 +155,41 @@ export function FurnitureInspectModal() {
     startQuizFromFurniture(activeFurniture.id);
   };
 
+  const isLabCounter = activeFurniture.type === 'LAB_COUNTER';
+  const selectedReagentA = getLabReagentById(reagentSlotA);
+  const selectedReagentB = getLabReagentById(reagentSlotB);
+  const previewFormula = findLabExperiment(reagentSlotA, reagentSlotB);
+  const isPreviewAlreadyDiscovered = Boolean(
+    previewFormula && completedExperimentIds.includes(previewFormula.id)
+  );
+
+  const handleSelectReagent = (id: LabReagentId) => {
+    if (reagentSlotA === id) {
+      setReagentSlotA(null);
+      return;
+    }
+    if (reagentSlotB === id) {
+      setReagentSlotB(null);
+      return;
+    }
+    if (!reagentSlotA) {
+      setReagentSlotA(id);
+    } else if (!reagentSlotB) {
+      setReagentSlotB(id);
+    } else {
+      setReagentSlotB(id);
+    }
+  };
+
+  const handleRunExperiment = () => {
+    if (!reagentSlotA || !reagentSlotB || isLabReacting) return;
+    setIsLabReacting(true);
+    runLabExperiment(reagentSlotA, reagentSlotB);
+    window.setTimeout(() => {
+      setIsLabReacting(false);
+    }, 380);
+  };
+
   // 로비 종합 게시판용 구역 요약 목록 (미발견 제작대·제단 성소는 직접 탐색 전까지 비공개)
   const isAltarDiscovered = Boolean(
     roomLayout.placedObjects.find((p) => p.id === 'ALTAR')?.isDiscovered
@@ -192,7 +249,10 @@ export function FurnitureInspectModal() {
         className="vault-panel vault-panel-ornate"
         style={{
           width: '100%',
-          maxWidth: activeFurniture.type === 'NOTICE_BOARD' ? '680px' : '560px',
+          maxWidth:
+            activeFurniture.type === 'NOTICE_BOARD' || activeFurniture.type === 'LAB_COUNTER'
+              ? '720px'
+              : '560px',
           maxHeight: '88vh',
           overflowY: 'auto',
           borderColor: hasActiveDiscovery ? '#ECC94B' : '#09090D',
@@ -428,6 +488,377 @@ export function FurnitureInspectModal() {
             >
               BUFF 18s
             </span>
+          </div>
+        )}
+
+        {/* 3-B3. 과학 실험대(LAB_COUNTER): 5종 시료 배합 인터랙티브 과학 실험실 */}
+        {isLabCounter && (
+          <div
+            style={{
+              background:
+                'linear-gradient(165deg, rgba(16, 36, 40, 0.92) 0%, rgba(18, 20, 30, 0.96) 100%)',
+              border: '1.5px solid rgba(79, 209, 197, 0.55)',
+              borderRadius: '10px',
+              padding: '16px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '8px',
+              }}
+            >
+              <div>
+                <div
+                  className="font-serif-kr"
+                  style={{ fontSize: '0.98rem', fontWeight: 800, color: '#7CE8D8' }}
+                >
+                  ⚗️ 황실 과학 실험대 · 시료 배합 반응기
+                </div>
+                <div style={{ fontSize: '0.75rem', color: '#A3B8B4', marginTop: '2px' }}>
+                  서로 다른 시료 2종을 선택해 합성·분광 해독·레이더·활력 비약·결정 정련 실험을 수행하세요
+                </div>
+              </div>
+              <span
+                className="font-cinzel tabular-nums"
+                style={{
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  padding: '4px 10px',
+                  borderRadius: '4px',
+                  backgroundColor: 'rgba(79, 209, 197, 0.14)',
+                  border: '1px solid rgba(79, 209, 197, 0.45)',
+                  color: '#A7F3E6',
+                }}
+              >
+                실험 도감 {completedExperimentIds.length} / {LAB_EXPERIMENTS.length}
+              </span>
+            </div>
+
+            {/* 5종 시료 선택 트레이 */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(118px, 1fr))',
+                gap: '8px',
+              }}
+            >
+              {LAB_REAGENTS.map((reagent) => {
+                const inSlotA = reagentSlotA === reagent.id;
+                const inSlotB = reagentSlotB === reagent.id;
+                const isSelected = inSlotA || inSlotB;
+                return (
+                  <button
+                    key={reagent.id}
+                    type="button"
+                    onClick={() => handleSelectReagent(reagent.id)}
+                    style={{
+                      position: 'relative',
+                      padding: '10px 8px',
+                      borderRadius: '6px',
+                      border: `1.5px solid ${isSelected ? reagent.color : 'rgba(255,255,255,0.12)'}`,
+                      background: isSelected
+                        ? `linear-gradient(180deg, ${reagent.glowColor} 0%, rgba(16, 18, 26, 0.94) 100%)`
+                        : 'rgba(14, 16, 24, 0.85)',
+                      color: '#F4F0E8',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '3px',
+                      transition: 'transform 100ms ease, border-color 120ms ease',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span style={{ fontSize: '1.15rem' }}>{reagent.icon}</span>
+                      <span
+                        className="font-cinzel"
+                        style={{
+                          fontSize: '0.64rem',
+                          fontWeight: 700,
+                          color: isSelected ? '#0D0D0F' : reagent.color,
+                          backgroundColor: isSelected ? reagent.color : 'rgba(255,255,255,0.06)',
+                          padding: '1px 6px',
+                          borderRadius: '3px',
+                        }}
+                      >
+                        {inSlotA ? '시료 A' : inSlotB ? '시료 B' : reagent.code}
+                      </span>
+                    </div>
+                    <strong style={{ fontSize: '0.79rem', color: '#F7F3EA' }}>
+                      {reagent.shortName}
+                    </strong>
+                    <span style={{ fontSize: '0.67rem', color: '#A39E93', lineHeight: 1.3 }}>
+                      {reagent.subtitle}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 배합 슬롯 A + B 및 실험 실행 바 */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
+                padding: '12px',
+                borderRadius: '8px',
+                backgroundColor: 'rgba(10, 12, 18, 0.78)',
+                border: `1px solid ${
+                  isLabReacting
+                    ? '#FAF089'
+                    : previewFormula
+                    ? previewFormula.reactionColor
+                    : 'rgba(185, 154, 94, 0.25)'
+                }`,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  flex: '1 1 260px',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setReagentSlotA(null)}
+                  style={{
+                    flex: '1 1 110px',
+                    minHeight: '42px',
+                    padding: '6px 10px',
+                    borderRadius: '6px',
+                    border: `1.5px dashed ${selectedReagentA ? selectedReagentA.color : '#4A5568'}`,
+                    backgroundColor: selectedReagentA
+                      ? 'rgba(30, 36, 48, 0.9)'
+                      : 'rgba(18, 20, 28, 0.65)',
+                    color: selectedReagentA ? '#F7F3EA' : '#7D8590',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: selectedReagentA ? 'pointer' : 'default',
+                  }}
+                >
+                  {selectedReagentA
+                    ? `${selectedReagentA.icon} ${selectedReagentA.shortName}`
+                    : '① 시료 A 선택'}
+                </button>
+
+                <span style={{ fontSize: '1rem', fontWeight: 800, color: '#7CE8D8' }}>+</span>
+
+                <button
+                  type="button"
+                  onClick={() => setReagentSlotB(null)}
+                  style={{
+                    flex: '1 1 110px',
+                    minHeight: '42px',
+                    padding: '6px 10px',
+                    borderRadius: '6px',
+                    border: `1.5px dashed ${selectedReagentB ? selectedReagentB.color : '#4A5568'}`,
+                    backgroundColor: selectedReagentB
+                      ? 'rgba(30, 36, 48, 0.9)'
+                      : 'rgba(18, 20, 28, 0.65)',
+                    color: selectedReagentB ? '#F7F3EA' : '#7D8590',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: selectedReagentB ? 'pointer' : 'default',
+                  }}
+                >
+                  {selectedReagentB
+                    ? `${selectedReagentB.icon} ${selectedReagentB.shortName}`
+                    : '② 시료 B 선택'}
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="btn-imperial"
+                  disabled={!previewFormula || isLabReacting}
+                  onClick={handleRunExperiment}
+                  style={{
+                    padding: '9px 16px',
+                    fontSize: '0.84rem',
+                    minHeight: '42px',
+                  }}
+                >
+                  {isLabReacting
+                    ? '⚗️ 반응 중...'
+                    : isPreviewAlreadyDiscovered
+                    ? '⚗️ 실험 재현'
+                    : '⚗️ 실험 실행'}
+                </button>
+                {(reagentSlotA || reagentSlotB) && (
+                  <button
+                    type="button"
+                    className="btn-obsidian"
+                    onClick={() => {
+                      setReagentSlotA(null);
+                      setReagentSlotB(null);
+                    }}
+                    style={{ padding: '9px 10px', fontSize: '0.74rem', minHeight: '42px' }}
+                  >
+                    초기화
+                  </button>
+                )}
+              </div>
+
+              {previewFormula && (
+                <div
+                  style={{
+                    width: '100%',
+                    paddingTop: '6px',
+                    borderTop: '1px solid rgba(255,255,255,0.08)',
+                    fontSize: '0.76rem',
+                    color: isPreviewAlreadyDiscovered ? '#A7F3E6' : '#FAF089',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '6px',
+                  }}
+                >
+                  <span>
+                    {isPreviewAlreadyDiscovered
+                      ? `✓ 확인된 실험식: [${previewFormula.title}] — ${previewFormula.effectSummary}`
+                      : `✨ 미확인 반응 감지! 실험 실행 시 신규 실험 발견 보너스 (+${previewFormula.firstDiscoveryShards}💎) 획득`}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* 최근 실험 결과 카드 */}
+            {lastExperimentResult && (
+              <div
+                style={{
+                  backgroundColor: 'rgba(18, 28, 34, 0.9)',
+                  border: `1.5px solid ${lastExperimentResult.experiment.reactionColor}`,
+                  borderRadius: '8px',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '8px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <strong
+                    style={{
+                      fontSize: '0.86rem',
+                      color: lastExperimentResult.experiment.reactionColor,
+                    }}
+                  >
+                    {lastExperimentResult.headline}
+                  </strong>
+                  <span
+                    style={{
+                      fontSize: '0.68rem',
+                      padding: '2px 7px',
+                      borderRadius: '4px',
+                      backgroundColor: 'rgba(255,255,255,0.08)',
+                      color: '#E8C582',
+                    }}
+                  >
+                    {lastExperimentResult.experiment.categoryLabel}
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.81rem', color: '#F4F0E8', lineHeight: 1.5 }}>
+                  {lastExperimentResult.detailMessage}
+                </div>
+                <div
+                  style={{
+                    fontSize: '0.74rem',
+                    color: '#B8C4C2',
+                    lineHeight: 1.48,
+                    borderTop: '1px solid rgba(255,255,255,0.08)',
+                    paddingTop: '6px',
+                  }}
+                >
+                  📖 <strong>역사 과학 원리:</strong>{' '}
+                  {lastExperimentResult.experiment.historicalScienceNote}
+                </div>
+              </div>
+            )}
+
+            {/* 10종 실험 도감 칩 (발견한 실험 클릭 시 즉시 슬롯 세팅) */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ fontSize: '0.72rem', color: '#8FB8B2', fontWeight: 700 }}>
+                📋 실험 기록 도감 (발견한 실험을 클릭하면 시료가 자동 장착됩니다)
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(195px, 1fr))',
+                  gap: '6px',
+                }}
+              >
+                {LAB_EXPERIMENTS.map((exp) => {
+                  const done = completedExperimentIds.includes(exp.id);
+                  const rA = getLabReagentById(exp.reagents[0]);
+                  const rB = getLabReagentById(exp.reagents[1]);
+                  return (
+                    <button
+                      key={exp.id}
+                      type="button"
+                      onClick={() => {
+                        if (done) {
+                          setReagentSlotA(exp.reagents[0]);
+                          setReagentSlotB(exp.reagents[1]);
+                        }
+                      }}
+                      style={{
+                        textAlign: 'left',
+                        padding: '7px 9px',
+                        borderRadius: '6px',
+                        border: `1px solid ${
+                          done ? 'rgba(79, 209, 197, 0.4)' : 'rgba(255,255,255,0.08)'
+                        }`,
+                        backgroundColor: done
+                          ? 'rgba(20, 38, 42, 0.85)'
+                          : 'rgba(14, 15, 22, 0.6)',
+                        color: done ? '#E6F7F4' : '#7F8690',
+                        cursor: done ? 'pointer' : 'default',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '2px',
+                      }}
+                      title={done ? exp.effectSummary : exp.undiscoveredHint}
+                    >
+                      <span style={{ fontSize: '0.73rem', fontWeight: 700 }}>
+                        {done ? `✓ ${exp.title}` : `🔒 미발견 실험식`}
+                      </span>
+                      <span style={{ fontSize: '0.66rem', color: done ? '#8CE0D4' : '#6A717B' }}>
+                        {done
+                          ? `${rA?.icon ?? ''}${rA?.shortName ?? ''} + ${rB?.icon ?? ''}${rB?.shortName ?? ''}`
+                          : exp.undiscoveredHint}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
 

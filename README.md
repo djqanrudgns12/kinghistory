@@ -1,7 +1,8 @@
-# 🏛️ 역사 방탈출: 황실 수장고의 비밀 (The Obsidian Vault)
+# 🏫 학교의 비밀이야기
 
-> **한국사 8대 시대와 숨겨진 유물의 비밀을 파헤치는 하이엔드 2D 인터랙티브 교육용 방탈출 웹 애플리케이션**
+> **한국사 8대 시대와 숨겨진 밀실 유물의 비밀을 파헤치는 하이엔드 2D/3D 인터랙티브 교육용 방탈출 웹 애플리케이션**
 
+![Version](https://img.shields.io/badge/Version-1.0.0-B99A5E)
 ![React 19](https://img.shields.io/badge/React-19.3.1-blue?logo=react)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6.0-blue?logo=typescript)
 ![Vite](https://img.shields.io/badge/Vite-8.3-646CFF?logo=vite)
@@ -12,7 +13,7 @@
 
 ## 📖 프로젝트 소개
 
-**"황실 비밀 수장고(Obsidian Vault)의 엉클어진 시공간을 바로잡고, 10개의 밀실을 탈출하라!"**
+**"학교의 비밀이야기 — 엉클어진 시공간의 비밀 밀실을 바로잡고 탈출하라!"**
 
 플레이어는 수석 큐레이터가 되어 뒤엉킨 한국사 8대 시대의 유물과 위인의 기록을 수집하고 복원해야 합니다. 
 단순한 퀴즈 게임을 넘어, 탐색·도구 제작·제단 복원 등의 다양한 상호작용 기믹이 결합된 몰입형 방탈출 게임입니다.

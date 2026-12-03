@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <path fill="#000000" fill-rule="evenodd" d="
+    M152,86 H360 V394 H382 V416 H130 V394 H152 Z
+    M172,106 V384 L264,366 V124 Z
+    M278,106 H340 V384 H278 Z
+    M309,218 A18,18 0 1,0 309,254 A18,18 0 1,0 309,218 Z
+    M299,246 H319 L326,282 H292 Z
+  "/>
+  <!-- Door Leaf & Cutout Keyhole -->
+  <polygon points="178,114 258,130 258,360 178,376" fill="#000000"/>
+  <circle cx="309" cy="232" r="16" fill="#000000"/>
+  <polygon points="300,242 318,242 324,274 294,274" fill="#000000"/>
+  <!-- Glitch accents -->
+  <rect x="116" y="138" width="28" height="10" fill="#000000"/>
+  <rect x="104" y="200" width="40" height="8" fill="#000000"/>
+  <rect x="120" y="294" width="26" height="10" fill="#000000"/>
+  <rect x="368" y="160" width="32" height="10" fill="#000000"/>
+  <rect x="368" y="226" width="26" height="8" fill="#000000"/>
+  <rect x="368" y="318" width="36" height="10" fill="#000000"/>
+</svg>

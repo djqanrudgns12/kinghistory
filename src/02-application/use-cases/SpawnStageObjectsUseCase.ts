@@ -107,6 +107,7 @@ export interface SchoolRoom {
     | 'CORRIDOR'
     | 'LOBBY';
   isLockedExitRoom?: boolean;
+  isLockedSecretRoom?: boolean;
   bgTileColor: string;
   borderColor: string;
   furniture: SchoolFurniture[];
@@ -216,6 +217,8 @@ export interface PlacedRoomObject {
     | 'ALTAR'
     | 'NARROW_GAP'
     | 'LOCKED_DOOR'
+    | 'SECRET_ROOM_DOOR'
+    | 'PUZZLE_PIECE'
     | 'EXIT_GATE'
     | 'BOOKSHELF'
     | 'FURNITURE'
@@ -249,6 +252,8 @@ export interface RoomLayout {
   bookshelfPos: Coordinate2D;
   exitDoorPos: Coordinate2D;
   exitDoorBounds: WallSegment;
+  secretRoomDoorPos?: Coordinate2D;
+  secretRoomDoorBounds?: WallSegment;
   exitGatePos: Coordinate2D;
   exitGateBounds: WallSegment;
   placedObjects: PlacedRoomObject[];
@@ -1421,6 +1426,58 @@ export class SpawnStageObjectsUseCase {
       furniture: [],
     };
 
+    // 퍼즐 조각 4개를 모두 모아야 입장할 수 있는 [비밀의 방 26번방]
+    const secretRoom26: SchoolRoom = {
+      id: 'ROOM_SECRET_26',
+      roomNumber: 26,
+      name: '제26관 · 비밀의 방 (26번방 · 퍼즐 4조각 봉인실)',
+      shortLabel: '26 비밀의 방',
+      x: 136,
+      y: 146,
+      w: 15, // 15m x 21m = 315㎡
+      h: 21,
+      door: { x: 141.3, y: 145.4, w: 4.4, h: 1.2, side: 'NORTH' },
+      doors: [{ x: 141.3, y: 145.4, w: 4.4, h: 1.2, side: 'NORTH' }],
+      roomType: 'SECRET_VAULT',
+      isLockedSecretRoom: true,
+      bgTileColor: '#1E142B',
+      borderColor: '#B794F4',
+      furniture: [
+        makeFurniture({
+          id: 'fc_secret26_monument',
+          type: 'MONUMENT',
+          name: '26번 비밀의 방 · 황실 비록 각인석',
+          roomId: 'ROOM_SECRET_26',
+          roomName: '제26관 · 비밀의 방 (26번방)',
+          x: 141.8,
+          y: 163.2,
+          w: 3.4,
+          h: 1.8,
+          icon: '◆',
+          inspectSubtitle: '4조각 퍼즐을 모두 모은 탐험가만 열람할 수 있는 비밀 비석',
+          inspectDescription:
+            '“청룡·백호·주작·현무의 네 조각을 하나로 맞춘 자, 숨겨진 26번 비밀의 방의 주인이 되리라. 이곳의 모든 광맥과 성화는 역사의 수호자에게 바쳐진다.”',
+          isContainer: false,
+        }),
+        makeFurniture({
+          id: 'fc_secret26_safe',
+          type: 'SAFE',
+          name: '26번방 황실 비보 금고',
+          roomId: 'ROOM_SECRET_26',
+          roomName: '제26관 · 비밀의 방 (26번방)',
+          x: 142.3,
+          y: 151.4,
+          w: 2.4,
+          h: 1.4,
+          icon: '◆',
+          inspectSubtitle: '비밀의 방 중앙에 안치된 보랏빛 자수정 봉인 금고',
+          inspectDescription:
+            '퍼즐 4조각의 공명으로 봉인이 풀린 26번방 전용 황실 비밀 금고 내부를 샅샅이 조사했다.',
+          isContainer: true,
+        }),
+      ],
+    };
+
     const rooms: SchoolRoom[] = [
       builtEraHalls[0].room, // 01 석기 (33x41)
       builtEraHalls[1].room, // 02 고조선 (37x43)
@@ -1436,6 +1493,7 @@ export class SpawnStageObjectsUseCase {
       coreExitRoom, // 12 봉인 출구실 (24x22 · 열쇠 개방 출구방)
       builtEraHalls[8].room, // 13 위인 전당 (38x52)
       builtEraHalls[9].room, // 14 국보 수장고 (34x55)
+      secretRoom26, // 26 비밀의 방 (15x21 · 퍼즐 4조각 개방 비밀방)
     ];
 
     // 3. 비대칭 밀실 외곽을 빈틈없이 감싸는 대회랑(Corridors) 및 중앙 대광장 로비 영역 정의
@@ -1620,6 +1678,9 @@ export class SpawnStageObjectsUseCase {
     const exitDoorPos = new Coordinate2D(121.0, 145.0);
     const exitDoorBounds: WallSegment = { x: 118.8, y: 144.6, w: 4.4, h: 0.8 };
 
+    const secretRoomDoorPos = new Coordinate2D(143.5, 146.0);
+    const secretRoomDoorBounds: WallSegment = { x: 141.3, y: 145.6, w: 4.4, h: 0.8 };
+
     const exitGatePos = new Coordinate2D(121.0, 159.5);
     const exitGateBounds: WallSegment = { x: 118.6, y: 158.3, w: 4.8, h: 2.4 };
 
@@ -1799,7 +1860,7 @@ export class SpawnStageObjectsUseCase {
     ];
 
     const collidesWithSolids = (cx: number, cy: number, margin: number): boolean => {
-      for (const rect of [...walls, ...obstacles, exitDoorBounds]) {
+      for (const rect of [...walls, ...obstacles, exitDoorBounds, secretRoomDoorBounds]) {
         const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
         const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
         const dx = cx - closestX;
@@ -1887,6 +1948,19 @@ export class SpawnStageObjectsUseCase {
         roomId: 'ROOM_CORE_EXIT',
         roomName: '제12관 · 황실 봉인 출구실',
         hidingSpotName: '황실 봉인 출구실 내부 최종 탈출 대정문',
+        isDiscovered: true,
+      },
+      {
+        id: 'SECRET_ROOM_26_DOOR',
+        type: 'SECRET_ROOM_DOOR',
+        name: '26번방 비밀의 방 봉인문 (퍼즐 4조각 필요)',
+        position: secretRoomDoorPos,
+        bounds: secretRoomDoorBounds,
+        isCollected: false,
+        interactionDistanceMeters: 3.2,
+        roomId: 'ROOM_SECRET_26',
+        roomName: '제26관 · 비밀의 방 (26번방)',
+        hidingSpotName: '봉인 출구실 동편 · 26번 비밀의 방 입구',
         isDiscovered: true,
       },
     ];
@@ -2922,6 +2996,123 @@ export class SpawnStageObjectsUseCase {
       });
     }
 
+    // 9-F2. 비밀의 방 26번방 개방용 퍼즐 조각 4개(맵 4방위 분산 배치) + 26번방 내부 비보 광맥·성화 배치!
+    const puzzlePieceSpecs: Array<{
+      id: string;
+      pieceIndex: number;
+      name: string;
+      roomId: string;
+      roomName: string;
+      hidingSpotName: string;
+      x: number;
+      y: number;
+    }> = [
+      {
+        id: `${stageId}_PUZZLE_PIECE_1`,
+        pieceIndex: 1,
+        name: '비밀의 퍼즐 조각 I (북서 · 청룡 조각)',
+        roomId: 'CORRIDOR',
+        roomName: '북서 시대 종단 갤러리',
+        hidingSpotName: '제01관 석기 ↔ 제02관 고조선 사이 북서 회랑',
+        x: 43.5,
+        y: 24.0,
+      },
+      {
+        id: `${stageId}_PUZZLE_PIECE_2`,
+        pieceIndex: 2,
+        name: '비밀의 퍼즐 조각 II (북동 · 백호 조각)',
+        roomId: 'CORRIDOR',
+        roomName: '북동 시대 종단 갤러리',
+        hidingSpotName: '제04관 삼국 ↔ 제05관 후삼국 사이 북동 회랑',
+        x: 200.5,
+        y: 24.0,
+      },
+      {
+        id: `${stageId}_PUZZLE_PIECE_3`,
+        pieceIndex: 3,
+        name: '비밀의 퍼즐 조각 III (남서 · 주작 조각)',
+        roomId: 'CORRIDOR',
+        roomName: '남서 시대 종단 갤러리',
+        hidingSpotName: '제10관 대한제국 ↔ 제11관 독립운동 사이 남서 회랑',
+        x: 48.0,
+        y: 140.0,
+      },
+      {
+        id: `${stageId}_PUZZLE_PIECE_4`,
+        pieceIndex: 4,
+        name: '비밀의 퍼즐 조각 IV (남동 · 현무 조각)',
+        roomId: 'CORRIDOR',
+        roomName: '남동 시대 종단 갤러리',
+        hidingSpotName: '제13관 위인전당 ↔ 제14관 국보수장고 사이 남동 회랑',
+        x: 197.5,
+        y: 139.0,
+      },
+    ];
+
+    for (const pp of puzzlePieceSpecs) {
+      const safe = findSafeSpot(pp.x, pp.y, 0.85);
+      placedObjects.push({
+        id: pp.id,
+        type: 'PUZZLE_PIECE',
+        name: pp.name,
+        position: new Coordinate2D(safe.x, safe.y),
+        data: { pieceIndex: pp.pieceIndex, label: pp.name },
+        isCollected: false,
+        interactionDistanceMeters: 2.85,
+        roomId: pp.roomId,
+        roomName: pp.roomName,
+        hidingSpotName: pp.hidingSpotName,
+        isDiscovered: true,
+      });
+    }
+
+    // 26번 비밀의 방 내부 보물 광맥 4개 + 중앙 성화대 1기
+    const secret26TreasureBlocks: Array<{
+      id: string;
+      x: number;
+      y: number;
+      variant: BlockVariant;
+      hp: number;
+      spotName: string;
+    }> = [
+      { id: `${stageId}_S26_GOLD`, x: 139.2, y: 155.5, variant: 'GOLD_ORE', hp: 3, spotName: '26번방 서편 황금 광맥' },
+      { id: `${stageId}_S26_CRYSTAL`, x: 147.8, y: 155.5, variant: 'CRYSTAL_BEACON', hp: 3, spotName: '26번방 동편 공명 수정' },
+      { id: `${stageId}_S26_JADE`, x: 139.2, y: 160.2, variant: 'JADE_VEIN', hp: 3, spotName: '26번방 남서 비취 광맥' },
+      { id: `${stageId}_S26_OBSIDIAN`, x: 147.8, y: 160.2, variant: 'OBSIDIAN_CRUST', hp: 4, spotName: '26번방 남동 심층 흑요석' },
+    ];
+    for (const tb of secret26TreasureBlocks) {
+      if (collidesWithSolids(tb.x, tb.y, 0.8)) continue;
+      placedObjects.push({
+        id: tb.id,
+        type: 'MINEABLE_RUBBLE',
+        name: getBlockDisplayName(tb.variant),
+        position: new Coordinate2D(tb.x, tb.y),
+        isCollected: false,
+        interactionDistanceMeters: 2.5,
+        roomId: 'ROOM_SECRET_26',
+        roomName: '제26관 · 비밀의 방 (26번방)',
+        hidingSpotName: tb.spotName,
+        isDiscovered: true,
+        blockEncased: { hp: tb.hp, maxHp: tb.hp, variant: tb.variant },
+      });
+    }
+
+    const s26BrazierBounds: WallSegment = { x: 143.5 - 0.42, y: 157.8 - 0.42, w: 0.84, h: 0.84 };
+    obstacles.push(s26BrazierBounds);
+    placedObjects.push({
+      id: `${stageId}_BRAZIER_SECRET_26`,
+      type: 'BRAZIER',
+      name: '26번 비밀의 방 영원의 성화대',
+      position: new Coordinate2D(143.5, 157.8),
+      bounds: s26BrazierBounds,
+      isCollected: false,
+      interactionDistanceMeters: 2.5,
+      roomId: 'ROOM_SECRET_26',
+      roomName: '제26관 · 비밀의 방 (26번방)',
+      hidingSpotName: '26번 비밀의 방 중앙 성화대',
+      isDiscovered: true,
+    });
+
     // 9-G. 난이도별 채굴 내구도 보정 (어려움·지옥·멸망: 모든 블록 채굴 시 정확히 10회 클릭 필요)
     const diffCfg = getDifficultyConfig(difficulty);
     if (diffCfg.miningRequiredClicks !== null) {
@@ -2943,6 +3134,8 @@ export class SpawnStageObjectsUseCase {
       bookshelfPos,
       exitDoorPos,
       exitDoorBounds,
+      secretRoomDoorPos,
+      secretRoomDoorBounds,
       exitGatePos,
       exitGateBounds,
       placedObjects,

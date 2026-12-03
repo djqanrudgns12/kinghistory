@@ -1,7 +1,8 @@
 {
   "name": "history",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "학교의 비밀이야기 — 한국사 8대 시대 유물·위인 탐험 인터랙티브 방탈출 웹 애플리케이션",
   "type": "module",
   "scripts": {
     "dev": "vite",

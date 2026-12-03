@@ -1076,11 +1076,13 @@ export function GameCanvas() {
   const hoveredObjRef = useRef<PlacedRoomObject | null>(null);
   const mouseDragLookRef = useRef<{
     active: boolean;
+    pointerId: number | null;
     lastX: number;
     lastY: number;
     draggedDist: number;
   }>({
     active: false,
+    pointerId: null,
     lastX: 0,
     lastY: 0,
     draggedDist: 0,
@@ -1494,6 +1496,7 @@ export function GameCanvas() {
         altarSlots,
         lastAltarResult,
         isExitRoomUnlocked,
+        isSecretRoom26Unlocked,
         selectedHotbarIndex,
         lastPickaxeSwingAt,
         lastBlockEffect,
@@ -1560,6 +1563,8 @@ export function GameCanvas() {
           (i) => i.itemType === 'KEY' && i.stageId === currentStage.stageId
         )
       );
+      const puzzlePieceCount =
+        session?.inventory.filter((i) => i.itemType === 'PUZZLE_PIECE').length ?? 0;
 
       if (cameraMode === 'FIRST_PERSON') {
         ctx.imageSmoothingEnabled = true;
@@ -1585,6 +1590,8 @@ export function GameCanvas() {
           hoveredObjectId: hoveredObjRef.current?.id ?? null,
           altarSlots,
           isExitRoomUnlocked,
+          isSecretRoom26Unlocked,
+          puzzlePieceCount,
           characterGender: session?.characterGender ?? 'MALE',
           characterOutfit: session?.outfit ?? selectedOutfit,
           hasStageKey,
@@ -1839,6 +1846,18 @@ export function GameCanvas() {
               rx + rw / 2,
               ry + rh / 2 + 42
             );
+          } else if (room.isLockedSecretRoom) {
+            ctx.font = '700 11px DungGeunMo, monospace';
+            ctx.fillStyle = isSecretRoom26Unlocked
+              ? 'rgba(104, 211, 145, 0.42)'
+              : 'rgba(214, 188, 250, 0.42)';
+            ctx.fillText(
+              isSecretRoom26Unlocked
+                ? '🔓 26번 비밀의 방 개방 완료'
+                : `🧩 퍼즐 4조각 봉인 (${puzzlePieceCount}/4)`,
+              rx + rw / 2,
+              ry + rh / 2 + 42
+            );
           }
 
           // 출입문 문지방 (마인크래프트 석재 감압판 스타일 + 도트 횃불)
@@ -2079,6 +2098,57 @@ export function GameCanvas() {
             ctx.fillStyle = '#9AE6B4';
             ctx.textAlign = 'center';
             ctx.fillText('🔓 출구실 개방됨 · 내부 출구 진입', dx + dw / 2, dy - 6);
+          }
+        }
+
+        // 26번 비밀의 방 퍼즐 봉인문 (퍼즐 4조각 소켓 4칸 점등 표시!)
+        if (roomLayout.secretRoomDoorBounds) {
+          const sd = roomLayout.secretRoomDoorBounds;
+          const sdx = Math.round(toScreenX(sd.x));
+          const sdy = Math.round(toScreenY(sd.y));
+          const sdw = Math.round(sd.w * PPM);
+          const sdh = Math.max(12, Math.round(sd.h * PPM));
+          const isSecretDoorTargeted = nearbyInteractive?.id === 'SECRET_ROOM_26_DOOR';
+
+          if (!isSecretRoom26Unlocked) {
+            ctx.fillStyle = '#2B1840';
+            ctx.fillRect(sdx, sdy, sdw, sdh);
+            ctx.strokeStyle = isSecretDoorTargeted
+              ? '#FFF3C4'
+              : puzzlePieceCount >= 4
+              ? '#F6E05E'
+              : '#B794F4';
+            ctx.lineWidth = isSecretDoorTargeted ? 2.8 : 2;
+            ctx.strokeRect(sdx, sdy, sdw, sdh);
+
+            // 퍼즐 4조각 소켓 LED (수집한 조각 수만큼 황금빛 점등)
+            const slotSpacing = Math.floor((sdw - 24) / 4);
+            for (let s = 0; s < 4; s++) {
+              const filled = s < puzzlePieceCount;
+              ctx.fillStyle = filled ? '#F6E05E' : 'rgba(183, 148, 244, 0.28)';
+              ctx.fillRect(sdx + 12 + s * slotSpacing, sdy + 4, Math.max(8, slotSpacing - 8), sdh - 8);
+            }
+
+            ctx.font = '700 10px DungGeunMo, monospace';
+            ctx.fillStyle = puzzlePieceCount >= 4 ? '#FAF089' : '#E9D8FD';
+            ctx.textAlign = 'center';
+            ctx.fillText(
+              puzzlePieceCount >= 4
+                ? '🧩 26번방 비밀의 방 개방 가능 [V] (4/4)'
+                : `🔒 26번방 비밀의 방 (퍼즐 ${puzzlePieceCount}/4)`,
+              sdx + sdw / 2,
+              sdy - 6
+            );
+          } else {
+            ctx.fillStyle = 'rgba(183, 148, 244, 0.22)';
+            ctx.fillRect(sdx, sdy, sdw, sdh);
+            ctx.strokeStyle = '#D6BCFA';
+            ctx.lineWidth = 1.8;
+            ctx.strokeRect(sdx + 1, sdy + 1, sdw - 2, sdh - 2);
+            ctx.font = '700 9.5px DungGeunMo, monospace';
+            ctx.fillStyle = '#E9D8FD';
+            ctx.textAlign = 'center';
+            ctx.fillText('🔓 26번 비밀의 방 개방됨', sdx + sdw / 2, sdy - 6);
           }
         }
 
@@ -2330,6 +2400,7 @@ export function GameCanvas() {
             'NARROW_GAP',
             'EXIT_GATE',
             'EXIT_ROOM_DOOR',
+            'SECRET_ROOM_26_DOOR',
             'LIBRARY_BOOKSHELF',
           ].includes(obj.id)
         ) {
@@ -2345,6 +2416,51 @@ export function GameCanvas() {
           ? distanceToRectMeters(playerPos.x, playerPos.y, obj.bounds)
           : playerPos.distanceTo(obj.position);
         const isNearby = dist <= obj.interactionDistanceMeters;
+
+        // [7-00] 비밀의 방 26번방 해금용 퍼즐 조각(PUZZLE_PIECE · 4개) 2.5D 렌더링
+        if (obj.type === 'PUZZLE_PIECE') {
+          ctx.save();
+          const bob = Math.sin(nowMs * 0.005 + obj.position.x) * 4;
+          const pGlow = ctx.createRadialGradient(ox, oyBase + bob, 3, ox, oyBase + bob, 32);
+          pGlow.addColorStop(0, 'rgba(255, 245, 196, 0.92)');
+          pGlow.addColorStop(0.5, 'rgba(183, 148, 244, 0.56)');
+          pGlow.addColorStop(1, 'rgba(183, 148, 244, 0)');
+          ctx.fillStyle = pGlow;
+          ctx.beginPath();
+          ctx.arc(ox, oyBase + bob, 32, 0, Math.PI * 2);
+          ctx.fill();
+
+          const ringR = 14 + Math.sin(nowMs * 0.006) * 3;
+          ctx.strokeStyle = isNearby ? '#FFF3C4' : '#D6BCFA';
+          ctx.lineWidth = isNearby ? 2.2 : 1.5;
+          ctx.beginPath();
+          ctx.arc(ox, oyBase + bob, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = '#2B1B42';
+          ctx.fillRect(Math.round(ox - 11), Math.round(oyBase + bob - 11), 22, 22);
+          ctx.strokeStyle = '#F6E05E';
+          ctx.lineWidth = 1.6;
+          ctx.strokeRect(Math.round(ox - 11), Math.round(oyBase + bob - 11), 22, 22);
+
+          ctx.font = '700 13px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('🧩', ox, oyBase + bob + 1);
+
+          const pLabel = isNearby ? `🧩 ${obj.name} [V 습득]` : `🧩 ${obj.name}`;
+          ctx.font = '700 10px DungGeunMo, monospace';
+          const tw = ctx.measureText(pLabel).width + 12;
+          ctx.fillStyle = 'rgba(22, 14, 38, 0.92)';
+          ctx.strokeStyle = '#B794F4';
+          ctx.lineWidth = 1.2;
+          ctx.fillRect(Math.round(ox - tw / 2), Math.round(oyBase + bob - 32), tw, 17);
+          ctx.strokeRect(Math.round(ox - tw / 2), Math.round(oyBase + bob - 32), tw, 17);
+          ctx.fillStyle = '#F3E8FF';
+          ctx.fillText(pLabel, ox, oyBase + bob - 23);
+          ctx.restore();
+          continue;
+        }
 
         // [7-0A] 괴물 은신용 고목 옷장(WARDROBE · 맵 전역 9개) 2.5D 렌더링
         if (obj.type === 'WARDROBE') {
@@ -3451,6 +3567,14 @@ export function GameCanvas() {
         } else if (nearbyInteractive.type === 'LOCKED_DOOR') {
           actionVerb = '열쇠로 방문 잠금 해제';
           targetTitle = '⑫ 황실 봉인 출구실 잠금문';
+        } else if (nearbyInteractive.type === 'SECRET_ROOM_DOOR') {
+          actionVerb =
+            puzzlePieceCount >= 4
+              ? '퍼즐 4조각으로 26번방 개방'
+              : `26번방 봉인 확인 (퍼즐 ${puzzlePieceCount}/4)`;
+          targetTitle = '26번방 · 비밀의 방 봉인문';
+        } else if (nearbyInteractive.type === 'PUZZLE_PIECE') {
+          actionVerb = '퍼즐 조각 습득';
         } else if (nearbyInteractive.type === 'EXIT_GATE') {
           actionVerb = '최종 시공간 탈출 시도';
           targetTitle = '출구실 내부 탈출 출구';
@@ -3619,6 +3743,15 @@ export function GameCanvas() {
                 r.w * mapScaleX,
                 r.h * mapScaleY
               );
+            } else if (r.isLockedSecretRoom) {
+              ctx.strokeStyle = isSecretRoom26Unlocked ? '#68D391' : '#B794F4';
+              ctx.lineWidth = isMapExpanded ? 2 : 1.5;
+              ctx.strokeRect(
+                mmInnerX + r.x * mapScaleX,
+                mmInnerY + r.y * mapScaleY,
+                r.w * mapScaleX,
+                r.h * mapScaleY
+              );
             }
           }
         }
@@ -3696,6 +3829,20 @@ export function GameCanvas() {
               );
             }
           }
+        }
+
+        // 미수집 퍼즐 조각 4개 위치를 미니맵에 보랏빛·황금 점멸 마커로 표시 (26번방 탐색 가이드)
+        const puzzleBlink = 0.65 + 0.35 * Math.sin(nowMs * 0.008);
+        for (const pObj of roomLayout.placedObjects) {
+          if (pObj.type !== 'PUZZLE_PIECE' || pObj.isCollected) continue;
+          const px = Math.round(mmInnerX + pObj.position.x * mapScaleX);
+          const py = Math.round(mmInnerY + pObj.position.y * mapScaleY);
+          const sz = isMapExpanded ? 7 : 5;
+          ctx.fillStyle = `rgba(183, 148, 244, ${puzzleBlink.toFixed(2)})`;
+          ctx.fillRect(px - Math.floor(sz / 2), py - Math.floor(sz / 2), sz, sz);
+          ctx.strokeStyle = '#F6E05E';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(px - Math.floor(sz / 2), py - Math.floor(sz / 2), sz, sz);
         }
 
         const isAltarDiscovered = Boolean(
@@ -4016,15 +4163,18 @@ export function GameCanvas() {
         return;
       }
 
-      // 커서 모드: 드래그 시점 회전 준비 (짧은 클릭이면 onPointerUp에서 오브젝트 조사 또는 Pointer Lock 진입)
-      canvas.setPointerCapture?.(e.pointerId);
-      mouseDragLookRef.current = {
-        active: true,
-        lastX: e.clientX,
-        lastY: e.clientY,
-        draggedDist: 0,
-      };
-      setIsDragLooking(true);
+      // 커서·터치 모드: 드래그 시점 회전 준비 (멀티터치 안전 포인터 격리, 짧은 탭이면 오브젝트 조사)
+      if (!mouseDragLookRef.current.active) {
+        canvas.setPointerCapture?.(e.pointerId);
+        mouseDragLookRef.current = {
+          active: true,
+          pointerId: e.pointerId,
+          lastX: e.clientX,
+          lastY: e.clientY,
+          draggedDist: 0,
+        };
+        setIsDragLooking(true);
+      }
       return;
     }
 
@@ -4119,14 +4269,19 @@ export function GameCanvas() {
       return;
     }
 
-    if (mouseDragLookRef.current.active) {
+    if (
+      mouseDragLookRef.current.active &&
+      mouseDragLookRef.current.pointerId === e.pointerId
+    ) {
       const dx = e.clientX - mouseDragLookRef.current.lastX;
       const dy = e.clientY - mouseDragLookRef.current.lastY;
       mouseDragLookRef.current.lastX = e.clientX;
       mouseDragLookRef.current.lastY = e.clientY;
       mouseDragLookRef.current.draggedDist += Math.hypot(dx, dy);
+      const lookGainX = e.pointerType === 'touch' ? 0.0062 : 0.0042;
+      const lookGainY = e.pointerType === 'touch' ? 0.0042 : 0.0032;
       if (dx !== 0 || dy !== 0) {
-        rotatePlayerLook(dx * 0.0042, -dy * 0.0032);
+        rotatePlayerLook(dx * lookGainX, -dy * lookGainY);
       }
       return;
     }

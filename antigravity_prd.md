@@ -1,4 +1,4 @@
-# [ANTIGRAVITY MASTER PROMPT] 역사 방탈출: 황실 수장고의 비밀 (The Obsidian Vault)
+# [ANTIGRAVITY MASTER PROMPT] 학교의 비밀이야기 (v1.0.0)
 > **문서 목적:** 본 문서는 Antigravity 개발 에이전트가 즉시 읽고 실행해야 하는 **최상위 마스터 프롬프트(Master Prompt)**이자 **완성형 제품 요구사항 정의서(PRD)** 및 **단계별 세부 개발 계획서(Implementation Plan)**입니다.
 
 ---
@@ -28,7 +28,7 @@
 ## PART 1. TCREI 프레임워크 기반 PRD 개요 (Executive Summary)
 
 ### 1.1 [T] Task (핵심 과업 정의)
-- **프로젝트명:** 역사 방탈출: 황실 수장고의 비밀 (*History Escape: The Obsidian Vault*)
+- **프로젝트명:** 학교의 비밀이야기 (*School's Secret Story*, `v1.0.0`)
 - **핵심 목표:** 한국사 8대 시대(10개 스테이지)를 배경으로, 숨겨진 위인/유물 15개 탐색, $80\text{s}$ 제한 시간 역사 퀴즈, $5\text{m}$ 거리 제약 열쇠 및 좁은 틈 조합 기믹(자석+끈+긴 막대기), 10슬롯 시대 복원 제단(오답 시 처음으로 리셋)을 결합한 하이엔드 교육용 2D 방탈출 프로그램 구축.
 - **이중 배포 타겟 (Dual Release Target):**
   1. **GitHub Pages 웹 배포:** 루트 `index.html` 진입점 기반의 고성능 정적 웹 애플리케이션 (SPA).

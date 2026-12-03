@@ -715,6 +715,8 @@ export interface RenderFirstPersonParams {
   hoveredObjectId: string | null;
   altarSlots: (unknown | null)[];
   isExitRoomUnlocked: boolean;
+  isSecretRoom26Unlocked?: boolean;
+  puzzlePieceCount?: number;
   characterGender: CharacterGender;
   characterOutfit?: Partial<CharacterOutfit> | null;
   hasStageKey: boolean;
@@ -775,6 +777,8 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
     hoveredObjectId,
     altarSlots,
     isExitRoomUnlocked,
+    isSecretRoom26Unlocked = false,
+    puzzlePieceCount = 0,
     characterGender,
     characterOutfit,
     hasStageKey,
@@ -1121,6 +1125,70 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
         topG: 62,
         topB: 46,
         trimHex: '#7FD8A2',
+      });
+    }
+  }
+
+  // 26번 비밀의 방 봉인문 (퍼즐 4조각 해금 전에는 자수정 금장 봉인문, 해금 후에는 개방된 문틀)
+  if (roomLayout.secretRoomDoorBounds) {
+    const sb = roomLayout.secretRoomDoorBounds;
+    if (!isSecretRoom26Unlocked) {
+      pushIfVisible({
+        id: 'SECRET_ROOM_26_DOOR',
+        x0: sb.x,
+        y0: sb.y,
+        x1: sb.x + sb.w,
+        y1: sb.y + sb.h,
+        zBottom: 0,
+        zTop: CEIL_Z,
+        isFullOpaqueWall: true,
+        kind: 'LOCKED_DOOR',
+        sideR: 92,
+        sideG: 48,
+        sideB: 138,
+        topR: 62,
+        topG: 32,
+        topB: 96,
+        trimHex: '#D6BCFA',
+        isTargeted: targetId === 'SECRET_ROOM_26_DOOR',
+        isHovered: hoveredObjectId === 'SECRET_ROOM_26_DOOR',
+      });
+    } else {
+      pushIfVisible({
+        id: 'SECRET26_JAMB_L',
+        x0: sb.x - 0.25,
+        y0: sb.y,
+        x1: sb.x + 0.15,
+        y1: sb.y + sb.h,
+        zBottom: 0,
+        zTop: CEIL_Z,
+        isFullOpaqueWall: false,
+        kind: 'UNLOCKED_JAMB',
+        sideR: 96,
+        sideG: 64,
+        sideB: 148,
+        topR: 66,
+        topG: 44,
+        topB: 108,
+        trimHex: '#D6BCFA',
+      });
+      pushIfVisible({
+        id: 'SECRET26_JAMB_R',
+        x0: sb.x + sb.w - 0.15,
+        y0: sb.y,
+        x1: sb.x + sb.w + 0.25,
+        y1: sb.y + sb.h,
+        zBottom: 0,
+        zTop: CEIL_Z,
+        isFullOpaqueWall: false,
+        kind: 'UNLOCKED_JAMB',
+        sideR: 96,
+        sideG: 64,
+        sideB: 148,
+        topR: 66,
+        topG: 44,
+        topB: 108,
+        trimHex: '#D6BCFA',
       });
     }
   }
@@ -2044,6 +2112,77 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
         );
       }
     }
+
+    // 26번 비밀의 방 봉인문 3D 표지판
+    if (roomLayout.secretRoomDoorPos) {
+      drawLandmarkTag(
+        roomLayout.secretRoomDoorPos.x,
+        roomLayout.secretRoomDoorPos.y,
+        2.15,
+        isSecretRoom26Unlocked
+          ? '🔓 26번방 · 비밀의 방 개방됨'
+          : puzzlePieceCount >= 4
+          ? '🧩 26번방 · 비밀의 방 개방 가능 [V] (4/4)'
+          : `🔒 26번방 · 비밀의 방 (퍼즐 조각 ${puzzlePieceCount}/4)`,
+        isSecretRoom26Unlocked ? '#7FD8A2' : puzzlePieceCount >= 4 ? '#F6E05E' : '#D6BCFA'
+      );
+    }
+
+    // 맵 곳곳에 배치된 미수집 퍼즐 조각 4개 3D 발광 비컨 + 부유 퍼즐 엠블럼
+    for (const pObj of roomLayout.placedObjects) {
+      if (pObj.type !== 'PUZZLE_PIECE' || pObj.isCollected) continue;
+      const distP = playerPos.distanceTo(pObj.position);
+      if (distP > 24) continue;
+      const hoverZ = 0.85 + Math.sin(nowMs * 0.005 + pObj.position.x) * 0.14;
+      const pBot = projectPoint3D(pObj.position.x, pObj.position.y, 0.05);
+      const pTop = projectPoint3D(pObj.position.x, pObj.position.y, 2.55);
+      const pMid = projectPoint3D(pObj.position.x, pObj.position.y, hoverZ);
+      if (!pMid || pMid.occludedByWall) continue;
+
+      ctx.save();
+      if (pBot && pTop) {
+        const beamW = Math.max(4, Math.min(24, pMid.scale * 0.18));
+        const bGrad = ctx.createLinearGradient(pMid.sx, pTop.sy, pMid.sx, pBot.sy);
+        bGrad.addColorStop(0, 'rgba(183, 148, 244, 0)');
+        bGrad.addColorStop(0.5, 'rgba(183, 148, 244, 0.34)');
+        bGrad.addColorStop(1, 'rgba(246, 224, 94, 0.45)');
+        ctx.fillStyle = bGrad;
+        ctx.fillRect(pMid.sx - beamW * 0.5, pTop.sy, beamW, Math.max(4, pBot.sy - pTop.sy));
+      }
+      const r = Math.max(10, Math.min(30, pMid.scale * 0.24));
+      const pGlow = ctx.createRadialGradient(pMid.sx, pMid.sy, 2, pMid.sx, pMid.sy, r * 2.1);
+      pGlow.addColorStop(0, 'rgba(255, 245, 196, 0.95)');
+      pGlow.addColorStop(0.45, 'rgba(183, 148, 244, 0.72)');
+      pGlow.addColorStop(1, 'rgba(183, 148, 244, 0)');
+      ctx.fillStyle = pGlow;
+      ctx.beginPath();
+      ctx.arc(pMid.sx, pMid.sy, r * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#2B1B42';
+      ctx.strokeStyle = '#F6E05E';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(pMid.sx - r * 0.72, pMid.sy - r * 0.72, r * 1.44, r * 1.44, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = `700 ${Math.max(12, Math.round(r * 0.95))}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🧩', pMid.sx, pMid.sy + 1);
+      ctx.restore();
+
+      if (distP <= 11.5) {
+        drawLandmarkTag(
+          pObj.position.x,
+          pObj.position.y,
+          1.45,
+          `🧩 ${pObj.name} [V]`,
+          '#D6BCFA'
+        );
+      }
+    }
   }
 
   // 5-D. 바닥 유물·조합 재료·도면 3D 빌보드 메달리온 (원거리 → 근거리 정렬 후 렌더링)
@@ -2058,7 +2197,7 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
 
   for (const obj of roomLayout.placedObjects) {
     if (obj.isCollected) continue;
-    if (obj.type === 'FURNITURE' || obj.type === 'BRAZIER') continue;
+    if (obj.type === 'FURNITURE' || obj.type === 'BRAZIER' || obj.type === 'PUZZLE_PIECE') continue;
     if (
       [
         'WORKBENCH',
@@ -2066,6 +2205,7 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
         'NARROW_GAP',
         'EXIT_GATE',
         'EXIT_ROOM_DOOR',
+        'SECRET_ROOM_26_DOOR',
         'LIBRARY_BOOKSHELF',
       ].includes(obj.id)
     ) {

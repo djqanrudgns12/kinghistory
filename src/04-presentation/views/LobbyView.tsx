@@ -1,6 +1,11 @@
-// 메인 로비 뷰 — Royal Obsidian Archive 에디토리얼 디자인 (캐릭터 서약서 & 10대 시대 관문 갤러리)
+// 메인 로비 뷰 — 학교의 비밀이야기 (캐릭터 서약서 & 통합 대미궁 브리핑)
 
 import { useState } from 'react';
+import {
+  APP_NAME,
+  APP_NAME_EN,
+  APP_VERSION_LABEL,
+} from '../../01-domain/constants/appMetadata';
 import { useGameStore } from '../../02-application/stores/useGameStore';
 import { STAGES_SEED } from '../../03-infrastructure/storage/seed-stages';
 import { BGM_TRACKS } from '../audio/SoundService';
@@ -12,6 +17,7 @@ import {
   type GameDifficulty,
 } from '../../01-domain/entities/PlayerCharacter';
 import { OutfitCustomizerPanel } from '../components/OutfitCustomizerPanel';
+import { AppIcon } from '../components/AppIcon';
 
 export function LobbyView() {
   const initNewGame = useGameStore((s) => s.initNewGame);
@@ -67,15 +73,21 @@ export function LobbyView() {
         boxSizing: 'border-box',
       }}
     >
-      {/* 상단 황실 문장 및 히어로 타이틀 */}
+      {/* 상단 앱 브랜드 아이콘 및 히어로 타이틀 */}
       <header
         style={{
           textAlign: 'center',
           maxWidth: '880px',
           width: '100%',
           marginBottom: '42px',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
         }}
       >
+        <div style={{ marginBottom: '16px' }}>
+          <AppIcon size={76} glow />
+        </div>
         <div
           style={{
             display: 'inline-flex',
@@ -101,7 +113,7 @@ export function LobbyView() {
               color: '#C8A86B',
             }}
           >
-            THE OBSIDIAN VAULT · IMPERIAL LABYRINTH
+            {APP_NAME_EN} · {APP_VERSION_LABEL}
           </span>
           <span
             style={{
@@ -115,7 +127,7 @@ export function LobbyView() {
         <h1
           className="font-serif-kr"
           style={{
-            fontSize: 'clamp(2rem, 4vw, 3.05rem)',
+            fontSize: 'clamp(2.1rem, 4.2vw, 3.15rem)',
             fontWeight: 900,
             letterSpacing: '-0.03em',
             lineHeight: 1.2,
@@ -123,8 +135,7 @@ export function LobbyView() {
             color: '#F7F3EA',
           }}
         >
-          역사 방탈출:{' '}
-          <span className="gold-gradient-text">황실 수장고의 비밀</span>
+          <span className="gold-gradient-text">{APP_NAME}</span>
         </h1>
 
         <p
@@ -640,7 +651,7 @@ export function LobbyView() {
                 className="font-serif-kr"
                 style={{ fontSize: '1.25rem', fontWeight: 700, color: '#F4F0E8', marginTop: '2px' }}
               >
-                황실 수장고의 비밀 (단일 통합 대미궁)
+                {APP_NAME} (단일 통합 대미궁)
               </h2>
             </div>
             <span
@@ -866,10 +877,31 @@ export function LobbyView() {
               <span><kbd className="keycap">E</kbd> 상호작용/채굴</span>
               <span><kbd className="keycap">C</kbd> 도구 제작</span>
             </div>
-            <span style={{ color: '#C8A86B' }}>단일 스테이지 완결 구조</span>
+            <span style={{ color: '#C8A86B' }}>
+              {APP_NAME} · {APP_VERSION_LABEL}
+            </span>
           </div>
         </section>
       </div>
+
+      {/* 전역 앱 이름 및 버전 푸터 */}
+      <footer
+        style={{
+          marginTop: '36px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px',
+          fontSize: '0.74rem',
+          color: '#7D776B',
+        }}
+      >
+        <AppIcon size={18} variant="favicon" />
+        <span style={{ color: '#B5AEA0', fontWeight: 600 }}>{APP_NAME}</span>
+        <span>·</span>
+        <span className="font-cinzel tabular-nums" style={{ color: '#C8A86B', fontWeight: 700 }}>
+          {APP_VERSION_LABEL}
+        </span>
+      </footer>
     </div>
   );
 }

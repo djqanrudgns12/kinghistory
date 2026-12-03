@@ -52,6 +52,25 @@ export function StaminaHud() {
   const triggerRelicRadar = useGameStore((s) => s.triggerRelicRadar);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [isHidden, setIsHidden] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('stamina_hud_hidden') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleHidden = () => {
+    setIsHidden((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('stamina_hud_hidden', next ? '1' : '0');
+      } catch {
+        // localStorage 접근 불가 환경 무시
+      }
+      return next;
+    });
+  };
 
   const hasActiveTimers =
     nowMs < staminaBuffUntil ||
@@ -95,6 +114,54 @@ export function StaminaHud() {
 
   const diffCfg = getDifficultyConfig(difficulty);
   const isMonsterNear = diffCfg.hasMonster && monsterDist <= 22 && monsterState !== 'FLEE';
+
+  if (isHidden) {
+    return (
+      <button
+        type="button"
+        onClick={toggleHidden}
+        className="vault-panel"
+        aria-label="스태미나 및 조작 HUD 다시 보기"
+        title="숨겨진 스태미나·조작 패널을 다시 표시합니다"
+        style={{
+          position: 'absolute',
+          top: '62px',
+          left: '16px',
+          zIndex: 22,
+          padding: '5px 11px',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '7px',
+          cursor: 'pointer',
+          fontSize: '0.72rem',
+          fontWeight: 700,
+          color: isMonsterNear ? '#FF5C8A' : isExhausted ? '#F29B96' : '#F3DFA2',
+          borderColor: isMonsterNear
+            ? '#FF006E'
+            : isExhausted
+            ? '#D65A52'
+            : 'rgba(200, 168, 107, 0.45)',
+          backgroundColor: 'rgba(14, 15, 22, 0.86)',
+          userSelect: 'none',
+        }}
+      >
+        <span>⚡</span>
+        <span>조작 HUD 보기</span>
+        <span
+          className="tabular-nums"
+          style={{
+            fontSize: '0.68rem',
+            padding: '1px 5px',
+            borderRadius: '3px',
+            backgroundColor: 'rgba(255, 255, 255, 0.08)',
+            color: isExhausted ? '#F29B96' : '#E8C582',
+          }}
+        >
+          {Math.round(pct)}%
+        </span>
+      </button>
+    );
+  }
 
   return (
     <div
@@ -168,7 +235,7 @@ export function StaminaHud() {
           )}
         </div>
 
-        <div style={{ fontSize: '0.68rem', fontWeight: 700 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '0.68rem', fontWeight: 700 }}>
           {hidingWardrobeId ? (
             <span style={{ color: '#D6BCFA' }}>🚪 옷장 은신 중</span>
           ) : diffCfg.hasMonster ? (
@@ -210,6 +277,23 @@ export function StaminaHud() {
           ) : (
             <span style={{ color: '#969084' }}>표준 규율</span>
           )}
+
+          <button
+            type="button"
+            onClick={toggleHidden}
+            aria-label="스태미나 및 조작 HUD 숨기기"
+            title="이 패널을 화면에서 숨깁니다 (언제든 다시 펼칠 수 있습니다)"
+            style={{
+              ...miniActionChipStyle,
+              padding: '1px 6px',
+              fontSize: '0.64rem',
+              color: '#C8C0B0',
+              borderColor: 'rgba(185, 154, 94, 0.3)',
+              backgroundColor: 'rgba(16, 16, 24, 0.9)',
+            }}
+          >
+            숨기기 ✕
+          </button>
         </div>
       </div>
 

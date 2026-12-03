@@ -980,6 +980,100 @@ class ProceduralSoundService {
     });
   }
 
+  // 왈순 공 차기(슛) 및 굴림 탄성 타격음
+  playBallKick(isHardKick = true) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(isHardKick ? 195 : 145, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + (isHardKick ? 0.14 : 0.08));
+    gain.gain.setValueAtTime(isHardKick ? 0.22 : 0.1, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (isHardKick ? 0.15 : 0.09));
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  // 왈순 골인 폭죽 연속 발사 & 축하 팡파르 효과음
+  playFireworkCelebration() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const base = ctx.currentTime;
+
+    // 1) 상승 휘슬 + 3연발 폭죽 폭발 노이즈 버스트
+    const burstOffsets = [0.05, 0.42, 0.85, 1.32];
+    burstOffsets.forEach((offset, idx) => {
+      const t = base + offset;
+
+      // 짧은 상승 휘슬
+      const whistle = ctx.createOscillator();
+      const wGain = ctx.createGain();
+      whistle.type = 'sine';
+      whistle.frequency.setValueAtTime(520 + idx * 90, t);
+      whistle.frequency.exponentialRampToValueAtTime(1480 + idx * 140, t + 0.14);
+      wGain.gain.setValueAtTime(0.035, t);
+      wGain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      whistle.connect(wGain);
+      wGain.connect(ctx.destination);
+      whistle.start(t);
+      whistle.stop(t + 0.16);
+
+      // 폭죽 폭발 붐 + 파직 노이즈
+      const boomTime = t + 0.14;
+      const boomOsc = ctx.createOscillator();
+      const boomGain = ctx.createGain();
+      boomOsc.type = 'triangle';
+      boomOsc.frequency.setValueAtTime(135, boomTime);
+      boomOsc.frequency.exponentialRampToValueAtTime(34, boomTime + 0.24);
+      boomGain.gain.setValueAtTime(0.22, boomTime);
+      boomGain.gain.exponentialRampToValueAtTime(0.001, boomTime + 0.26);
+      boomOsc.connect(boomGain);
+      boomGain.connect(ctx.destination);
+      boomOsc.start(boomTime);
+      boomOsc.stop(boomTime + 0.27);
+
+      const sampleRate = ctx.sampleRate;
+      const noiseLen = Math.floor(sampleRate * 0.28);
+      const buffer = ctx.createBuffer(1, noiseLen, sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < noiseLen; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sampleRate * 0.09));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1800 + idx * 350, boomTime);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.18, boomTime);
+      nGain.gain.exponentialRampToValueAtTime(0.001, boomTime + 0.28);
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(ctx.destination);
+      noise.start(boomTime);
+    });
+
+    // 2) 골인 환호 브라스/벨 아르페지오 팡파르
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = base + 0.08 + i * 0.075;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.11, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.44);
+    });
+  }
+
   // 실험대 시약 기포 반응 & 결정 공명 화음
   playLabExperiment(isFirstDiscovery = false) {
     const ctx = this.getContext();

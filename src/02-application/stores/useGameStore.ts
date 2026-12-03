@@ -133,6 +133,27 @@ function isPlayerUnderLowArch(
 export type AppView = 'LOBBY' | 'GAME' | 'ENCYCLOPEDIA' | 'STAGE_CLEAR' | 'ENDING';
 export type CameraMode = 'FIRST_PERSON' | 'TOP_DOWN';
 export type DominantHand = 'RIGHT' | 'LEFT';
+
+export interface WalsunBallState {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  spinAngle: number;
+  isOnMap: boolean;
+  goalCount: number;
+  lastGoalAt: number;
+  lastDribbleSoundAt: number;
+}
+
+export interface GoalFireworkEvent {
+  id: number;
+  x: number;
+  y: number;
+  goalCount: number;
+}
 export type PlayerMotionState = 'IDLE' | 'WALK' | 'SPRINT' | 'CROUCH' | 'JUMP' | 'DASH';
 export type InteractMotionKind = 'SEARCH' | 'PICKUP' | 'UNLOCK' | 'CRAFT' | null;
 
@@ -382,6 +403,10 @@ export interface GameState {
   bgmTrackId: BgmTrackId;
   currentEraZoneNumber: number;
 
+  // 26번방 보상 공 [왈순] 물리 & 골인 폭죽 상태
+  walsunBall: WalsunBallState;
+  lastGoalFireworkEvent: GoalFireworkEvent | null;
+
   // 블록 핫바 & 곡괭이 채굴·단조 강화·탐색·봉화 기믹 상태
   selectedHotbarIndex: number;
   lastPickaxeSwingAt: number;
@@ -492,10 +517,13 @@ export interface GameState {
   removeFromAltar: (slotIndex: number) => void;
   verifyAltar: () => void;
 
-  // 잠긴 출구방·26번 비밀의 방 개방·보상 & 스테이지 탈출 & 오디오 제어
+  // 잠긴 출구방·26번 비밀의 방 개방·보상(왈순 공 굴리기·차기·골인 폭죽) & 스테이지 탈출 & 오디오 제어
   unlockExitRoomDoor: () => void;
   unlockSecretRoom26Door: () => void;
   claimSecretRoom26Reward: () => boolean;
+  spawnWalsunBallAtPlayer: () => void;
+  kickWalsunBall: (targetDirX?: number, targetDirY?: number) => void;
+  stepWalsunBallPhysics: (dtSeconds: number) => void;
   tryExitGate: () => void;
   nextStage: () => void;
   restartUnifiedRun: () => void;
@@ -610,6 +638,20 @@ export const useGameStore = create<GameState>((rawSet, get) => {
   radarActiveUntil: 0,
   litBrazierIds: [],
   lastBlockEffect: null,
+  walsunBall: {
+    x: 143.5,
+    y: 153.6,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    spinAngle: 0,
+    isOnMap: false,
+    goalCount: 0,
+    lastGoalAt: 0,
+    lastDribbleSoundAt: 0,
+  },
+  lastGoalFireworkEvent: null,
 
   playerHp: 3,
   maxPlayerHp: 3,
@@ -839,6 +881,32 @@ export const useGameStore = create<GameState>((rawSet, get) => {
       lastQuizResult: null,
       currentView: 'GAME',
       activeModal: 'NONE',
+      walsunBall: {
+        x: session?.inventory.some(
+          (i) => i.itemId === SECRET_ROOM_26_REWARD_ID || i.itemType === 'SECRET_REWARD'
+        )
+          ? layout.playerSpawn.x + 1.8
+          : 143.5,
+        y: session?.inventory.some(
+          (i) => i.itemId === SECRET_ROOM_26_REWARD_ID || i.itemType === 'SECRET_REWARD'
+        )
+          ? layout.playerSpawn.y
+          : 153.6,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        spinAngle: 0,
+        isOnMap: Boolean(
+          session?.inventory.some(
+            (i) => i.itemId === SECRET_ROOM_26_REWARD_ID || i.itemType === 'SECRET_REWARD'
+          )
+        ),
+        goalCount: 0,
+        lastGoalAt: 0,
+        lastDribbleSoundAt: 0,
+      },
+      lastGoalFireworkEvent: null,
       notificationMessage: entryNotification,
     });
   },
@@ -3685,6 +3753,7 @@ export const useGameStore = create<GameState>((rawSet, get) => {
     }
 
     const now = Date.now();
+    const { playerPos, walsunBall } = get();
     set({
       session: cloneSession(session),
       oreShards: oreShards + 20,
@@ -3693,9 +3762,341 @@ export const useGameStore = create<GameState>((rawSet, get) => {
       staminaRecoveryDelayUntil: 0,
       staminaBuffUntil: Math.max(staminaBuffUntil, now + 60000),
       playerHp: maxPlayerHp,
-      notificationMessage: `🎉 [26번방 비밀 문제 정답!] 특별 보상 [${SECRET_ROOM_26_REWARD_NAME}] 획득! (+20💎 · 체력·활력 완충 · 소지품[I]에 영구 보관)`,
+      walsunBall: {
+        ...walsunBall,
+        x: playerPos.x,
+        y: Math.min(162.0, playerPos.y + 1.25),
+        z: 0.4,
+        vx: 0,
+        vy: 1.4,
+        vz: 4.2,
+        isOnMap: true,
+      },
+      notificationMessage: `⚽ [26번방 비밀 문제 정답!] 공 [${SECRET_ROOM_26_REWARD_NAME}] 획득! 맵에서 굴리고 [Z] 키로 차서 9번방·14번방 사이 복도 골대에 골을 넣어 폭죽을 터트리세요! (+20💎)`,
     });
     return true;
+  },
+
+  spawnWalsunBallAtPlayer: () => {
+    const { session, playerPos, playerYaw, playerFacing, cameraMode, roomLayout, walsunBall, isMuted } =
+      get();
+    if (!session || !roomLayout) return;
+    const ownsWalsun = session.inventory.some(
+      (i) => i.itemId === SECRET_ROOM_26_REWARD_ID || i.itemType === 'SECRET_REWARD'
+    );
+    if (!ownsWalsun) {
+      set({
+        notificationMessage:
+          '🔒 먼저 26번 비밀의 방 황실 비보 금고 문제를 풀어 공 [왈순]을 획득하세요!',
+      });
+      return;
+    }
+
+    const yaw = cameraMode === 'FIRST_PERSON' ? playerYaw : cardinalToYaw(playerFacing);
+    const dirX = Math.cos(yaw);
+    const dirY = Math.sin(yaw);
+    const targetX = Math.max(4.0, Math.min(roomLayout.mapWidthMeters - 4.0, playerPos.x + dirX * 1.15));
+    const targetY = Math.max(4.0, Math.min(roomLayout.mapHeightMeters - 4.0, playerPos.y + dirY * 1.15));
+
+    if (!isMuted) soundService.playBallKick(false);
+    set({
+      walsunBall: {
+        ...walsunBall,
+        x: targetX,
+        y: targetY,
+        z: 0.35,
+        vx: dirX * 1.8,
+        vy: dirY * 1.8,
+        vz: 3.1,
+        isOnMap: true,
+      },
+      notificationMessage:
+        '⚽ 공 [왈순]을 눈앞 바닥에 내려놓았습니다! 몸으로 굴리거나 [Z] 키(또는 클릭)로 힘껏 차보세요!',
+    });
+  },
+
+  kickWalsunBall: (targetDirX?: number, targetDirY?: number) => {
+    const {
+      session,
+      playerPos,
+      playerYaw,
+      playerFacing,
+      cameraMode,
+      walsunBall,
+      isMuted,
+      activeModal,
+      currentView,
+      isPlayerDead,
+    } = get();
+    if (currentView !== 'GAME' || activeModal !== 'NONE' || isPlayerDead || !session) return;
+
+    const ownsWalsun = session.inventory.some(
+      (i) => i.itemId === SECRET_ROOM_26_REWARD_ID || i.itemType === 'SECRET_REWARD'
+    );
+    if (!ownsWalsun) return;
+
+    if (!walsunBall.isOnMap) {
+      get().spawnWalsunBallAtPlayer();
+      return;
+    }
+
+    const dist = Math.hypot(walsunBall.x - playerPos.x, walsunBall.y - playerPos.y);
+    if (dist > 2.85) {
+      // 공이 멀리 있으면 [Z]로 바로 내 앞으로 불러오기
+      get().spawnWalsunBallAtPlayer();
+      return;
+    }
+
+    let dirX = targetDirX ?? 0;
+    let dirY = targetDirY ?? 0;
+    if (Math.hypot(dirX, dirY) < 0.05) {
+      if (cameraMode === 'FIRST_PERSON') {
+        dirX = Math.cos(playerYaw);
+        dirY = Math.sin(playerYaw);
+      } else if (dist > 0.25) {
+        dirX = (walsunBall.x - playerPos.x) / dist;
+        dirY = (walsunBall.y - playerPos.y) / dist;
+      } else {
+        const yaw = cardinalToYaw(playerFacing);
+        dirX = Math.cos(yaw);
+        dirY = Math.sin(yaw);
+      }
+    }
+    const len = Math.hypot(dirX, dirY) || 1;
+    dirX /= len;
+    dirY /= len;
+
+    const kickSpeed = 19.5;
+    if (!isMuted) soundService.playBallKick(true);
+
+    set({
+      walsunBall: {
+        ...walsunBall,
+        vx: dirX * kickSpeed,
+        vy: dirY * kickSpeed,
+        vz: 5.2,
+        z: Math.max(walsunBall.z, 0.12),
+      },
+      lastInteractAnimAt: Date.now(),
+      lastInteractKind: 'CRAFT',
+    });
+  },
+
+  stepWalsunBallPhysics: (dtSeconds: number) => {
+    const {
+      walsunBall,
+      roomLayout,
+      playerPos,
+      playerYaw,
+      playerFacing,
+      cameraMode,
+      motionState,
+      isExitRoomUnlocked,
+      isSecretRoom26Unlocked,
+      activeModal,
+      currentView,
+      isPlayerDead,
+      isMuted,
+      oreShards,
+      maxStamina,
+      staminaBuffUntil,
+    } = get();
+
+    if (
+      !walsunBall.isOnMap ||
+      !roomLayout ||
+      currentView !== 'GAME' ||
+      activeModal !== 'NONE' ||
+      isPlayerDead
+    ) {
+      return;
+    }
+
+    const dt = Math.min(0.05, Math.max(0.001, dtSeconds));
+    const now = Date.now();
+    let { x, y, z, vx, vy, vz, spinAngle, goalCount, lastGoalAt, lastDribbleSoundAt } = walsunBall;
+
+    // 1. 플레이어 접촉 자동 드리블(굴리기)
+    const dxP = x - playerPos.x;
+    const dyP = y - playerPos.y;
+    const distP = Math.hypot(dxP, dyP);
+    const dribbleRadius = 0.86;
+    if (distP < dribbleRadius) {
+      const yaw = cameraMode === 'FIRST_PERSON' ? playerYaw : cardinalToYaw(playerFacing);
+      const pushX = distP > 0.05 ? dxP / distP : Math.cos(yaw);
+      const pushY = distP > 0.05 ? dyP / distP : Math.sin(yaw);
+      const isFast = motionState === 'SPRINT' || motionState === 'DASH';
+      const dribbleSpeed = isFast ? 12.6 : motionState === 'CROUCH' ? 5.2 : 8.2;
+
+      // 플레이어와 겹치지 않도록 살짝 밀어내며 앞으로 굴리기
+      const sep = dribbleRadius - distP;
+      x += pushX * (sep + 0.05);
+      y += pushY * (sep + 0.05);
+      vx = pushX * dribbleSpeed;
+      vy = pushY * dribbleSpeed;
+      if (z <= 0.05 && isFast) {
+        vz = Math.max(vz, 1.9);
+      }
+
+      if (!isMuted && now - lastDribbleSoundAt > 240) {
+        soundService.playBallKick(false);
+        lastDribbleSoundAt = now;
+      }
+    }
+
+    const speedBefore = Math.hypot(vx, vy);
+    if (speedBefore < 0.02 && z <= 0.001 && Math.abs(vz) < 0.02 && distP >= dribbleRadius) {
+      return;
+    }
+
+    // 2. 수직 포물선(중력 + 탄성 바운스)
+    if (z > 0 || vz !== 0) {
+      z += vz * dt;
+      vz -= 16.5 * dt;
+      if (z <= 0) {
+        z = 0;
+        if (Math.abs(vz) > 1.2) {
+          vz = -vz * 0.54;
+          if (!isMuted && Math.abs(vz) > 1.6) {
+            soundService.playBallKick(false);
+          }
+        } else {
+          vz = 0;
+        }
+      }
+    }
+
+    // 3. 수평 이동 + 벽·잠금문·골대 그물망 충돌 반사
+    const goal = roomLayout.soccerGoal;
+    const ballR = 0.34;
+    const goalNetWalls: Array<{ x: number; y: number; w: number; h: number }> = goal
+      ? [
+          // 골대 북쪽 측면 그물/포스트
+          { x: goal.x, y: goal.y - 0.28, w: goal.w + 0.3, h: 0.32 },
+          // 골대 남쪽 측면 그물/포스트
+          { x: goal.x, y: goal.y + goal.h - 0.04, w: goal.w + 0.3, h: 0.32 },
+          // 골대 동쪽 뒷그물
+          { x: goal.x + goal.w - 0.1, y: goal.y - 0.25, w: 0.4, h: goal.h + 0.5 },
+        ]
+      : [];
+
+    const hitsSolid = (cx: number, cy: number): boolean => {
+      if (cx < 3.6 || cx > roomLayout.mapWidthMeters - 3.6 || cy < 3.6 || cy > roomLayout.mapHeightMeters - 3.6) {
+        return true;
+      }
+      for (const w of roomLayout.walls) {
+        // 낮은 숙이기 아치(LOW_ARCH)는 공이 아래로 굴러 통과할 수 있게 허용!
+        if (w.kind === 'LOW_ARCH') continue;
+        const clX = Math.max(w.x, Math.min(cx, w.x + w.w));
+        const clY = Math.max(w.y, Math.min(cy, w.y + w.h));
+        const ddx = cx - clX;
+        const ddy = cy - clY;
+        if (ddx * ddx + ddy * ddy < ballR * ballR) return true;
+      }
+      if (!isExitRoomUnlocked && roomLayout.exitDoorBounds) {
+        const d = roomLayout.exitDoorBounds;
+        const clX = Math.max(d.x, Math.min(cx, d.x + d.w));
+        const clY = Math.max(d.y, Math.min(cy, d.y + d.h));
+        if ((cx - clX) ** 2 + (cy - clY) ** 2 < ballR * ballR) return true;
+      }
+      if (!isSecretRoom26Unlocked && roomLayout.secretRoomDoorBounds) {
+        const d = roomLayout.secretRoomDoorBounds;
+        const clX = Math.max(d.x, Math.min(cx, d.x + d.w));
+        const clY = Math.max(d.y, Math.min(cy, d.y + d.h));
+        if ((cx - clX) ** 2 + (cy - clY) ** 2 < ballR * ballR) return true;
+      }
+      for (const nw of goalNetWalls) {
+        const clX = Math.max(nw.x, Math.min(cx, nw.x + nw.w));
+        const clY = Math.max(nw.y, Math.min(cy, nw.y + nw.h));
+        if ((cx - clX) ** 2 + (cy - clY) ** 2 < ballR * ballR) return true;
+      }
+      for (const obs of roomLayout.obstacles) {
+        const clX = Math.max(obs.x, Math.min(cx, obs.x + obs.w));
+        const clY = Math.max(obs.y, Math.min(cy, obs.y + obs.h));
+        if ((cx - clX) ** 2 + (cy - clY) ** 2 < ballR * ballR) return true;
+      }
+      return false;
+    };
+
+    const nextX = x + vx * dt;
+    if (!hitsSolid(nextX, y)) {
+      x = nextX;
+    } else {
+      vx = -vx * 0.68;
+      if (!isMuted && Math.abs(vx) > 2.2) soundService.playBallKick(false);
+    }
+
+    const nextY = y + vy * dt;
+    if (!hitsSolid(x, nextY)) {
+      y = nextY;
+    } else {
+      vy = -vy * 0.68;
+      if (!isMuted && Math.abs(vy) > 2.2) soundService.playBallKick(false);
+    }
+
+    // 바닥 마찰 및 공 회전 각도 업데이트
+    const friction = z > 0.05 ? Math.exp(-0.55 * dt) : Math.exp(-2.15 * dt);
+    vx *= friction;
+    vy *= friction;
+    const speedAfter = Math.hypot(vx, vy);
+    if (speedAfter < 0.08 && z <= 0.01) {
+      vx = 0;
+      vy = 0;
+    }
+    spinAngle += speedAfter * dt * 2.8;
+
+    // 4. 9번방·14번방 사이 복도 골대 득점 판정 & 폭죽 발사!
+    let scoredNow = false;
+    if (
+      goal &&
+      x >= goal.x + 0.25 &&
+      x <= goal.x + goal.w &&
+      y >= goal.y + 0.15 &&
+      y <= goal.y + goal.h - 0.15 &&
+      now - lastGoalAt > 2600
+    ) {
+      scoredNow = true;
+      goalCount += 1;
+      lastGoalAt = now;
+      vx *= 0.28;
+      vy *= 0.28;
+      vz = Math.max(vz, 2.2);
+      if (!isMuted) {
+        soundService.playFireworkCelebration();
+      }
+    }
+
+    set({
+      walsunBall: {
+        x,
+        y,
+        z,
+        vx,
+        vy,
+        vz,
+        spinAngle,
+        isOnMap: true,
+        goalCount,
+        lastGoalAt,
+        lastDribbleSoundAt,
+      },
+      ...(scoredNow && goal
+        ? {
+            lastGoalFireworkEvent: {
+              id: now,
+              x: goal.x + goal.w * 0.5,
+              y: goal.y + goal.h * 0.5,
+              goalCount,
+            },
+            oreShards: oreShards + 10,
+            stamina: maxStamina,
+            isExhausted: false,
+            staminaRecoveryDelayUntil: 0,
+            staminaBuffUntil: Math.max(staminaBuffUntil, now + 20000),
+            notificationMessage: `🎆 GOAL!! [왈순] 골인! (통산 ${goalCount}호 골 · 폭죽 축제 발사 · +10💎 · 활력 완충!)`,
+          }
+        : {}),
+    });
   },
 
   tryExitGate: () => {

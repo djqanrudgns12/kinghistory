@@ -6,6 +6,10 @@ import {
   getDifficultyConfig,
   type GameDifficulty,
 } from '../../01-domain/entities/PlayerCharacter';
+import {
+  SOCCER_GOAL_9_14,
+  type SoccerGoalSpec,
+} from '../../01-domain/constants/secretRoom26Reward';
 import { Coordinate2D } from '../../01-domain/value-objects/Coordinate2D';
 import { ERA_ZONE_OBJECTS } from '../../03-infrastructure/storage/seed-objects';
 
@@ -256,6 +260,7 @@ export interface RoomLayout {
   secretRoomDoorBounds?: WallSegment;
   exitGatePos: Coordinate2D;
   exitGateBounds: WallSegment;
+  soccerGoal: SoccerGoalSpec;
   placedObjects: PlacedRoomObject[];
   rooms: SchoolRoom[];
   corridors: CorridorZone[];
@@ -3138,6 +3143,7 @@ export class SpawnStageObjectsUseCase {
       secretRoomDoorBounds,
       exitGatePos,
       exitGateBounds,
+      soccerGoal: SOCCER_GOAL_9_14,
       placedObjects,
       rooms,
       corridors,

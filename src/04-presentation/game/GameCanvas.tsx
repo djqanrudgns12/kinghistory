@@ -22,6 +22,7 @@ import {
   resolveTopColors,
 } from '../../01-domain/entities/CharacterOutfit';
 import { getDifficultyConfig } from '../../01-domain/entities/PlayerCharacter';
+import { SECRET_ROOM_26_REWARD_IMAGE } from '../../01-domain/constants/secretRoom26Reward';
 import { SAFE_LANTERN_PLAYER_RADIUS } from '../../02-application/use-cases/GlitchMonsterAI';
 import { soundService } from '../audio/SoundService';
 import {
@@ -1066,6 +1067,22 @@ export function GameCanvas() {
   const particlesRef = useRef<VoxelParticle[]>([]);
   const dustPuffsRef = useRef<Array<{ x: number; y: number; bornAt: number; size: number }>>([]);
   const processedEffectIdRef = useRef<number>(0);
+  const walsunImgRef = useRef<HTMLImageElement | null>(null);
+  const processedGoalEventIdRef = useRef<number>(0);
+  const goalBannerRef = useRef<{ until: number; goalCount: number }>({ until: 0, goalCount: 0 });
+  const pendingFireworkBurstsRef = useRef<Array<{ triggerAt: number; sxRatio: number; syRatio: number; palette: string[] }>>([]);
+  const fireworkSparksRef = useRef<
+    Array<{
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      color: string;
+      bornAt: number;
+      lifeMs: number;
+      size: number;
+    }>
+  >([]);
   const isMouseMiningRef = useRef<boolean>(false);
   const keysDownRef = useRef<Set<string>>(new Set());
   const lastStepTimeRef = useRef<number>(0);
@@ -1140,6 +1157,13 @@ export function GameCanvas() {
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
     return () => observer.disconnect();
+  }, []);
+
+  // 왈순 공 이미지 프리로드
+  useEffect(() => {
+    const img = new Image();
+    img.src = SECRET_ROOM_26_REWARD_IMAGE;
+    walsunImgRef.current = img;
   }, []);
 
   // 키보드 단축키 및 홀드 키 집합(keysDownRef) 이벤트 리스너
@@ -1225,6 +1249,15 @@ export function GameCanvas() {
         return;
       }
 
+      // [Z] 키: 공 [왈순] 강하게 차기 (멀리 있으면 눈앞 바닥에 소환)
+      if (e.code === 'KeyZ' || e.key.toLowerCase() === 'z' || e.key === 'ㅋ') {
+        e.preventDefault();
+        if (!e.repeat) {
+          useGameStore.getState().kickWalsunBall();
+        }
+        return;
+      }
+
       if (
         e.code === 'KeyV' ||
         e.key.toLowerCase() === 'v' ||
@@ -1253,6 +1286,16 @@ export function GameCanvas() {
             soundService.playItemPickup();
           }
           interact();
+          return;
+        }
+        if (
+          curState.walsunBall.isOnMap &&
+          Math.hypot(
+            curState.walsunBall.x - curState.playerPos.x,
+            curState.walsunBall.y - curState.playerPos.y
+          ) <= 2.85
+        ) {
+          curState.kickWalsunBall();
           return;
         }
         if (e.code === 'KeyE' || e.key.toLowerCase() === 'e' || e.key === 'ㄷ') {
@@ -1397,6 +1440,8 @@ export function GameCanvas() {
         const steppedState = useGameStore.getState();
         // 글리치 괴물 AI & 등불 안전지대 실시간 갱신 (지옥·멸망 난이도)
         steppedState.stepMonsterAI(dtSec);
+        // 26번방 보상 공 [왈순] 드리블·슈팅·바운스·골 판정 물리 갱신
+        steppedState.stepWalsunBallPhysics(dtSec);
 
         const moved = Math.hypot(
           steppedState.playerPos.x - prevX,
@@ -1574,6 +1619,8 @@ export function GameCanvas() {
           litBrazierIds,
           isBrightMap,
           monster,
+          walsunBall: state.walsunBall,
+          walsunImage: walsunImgRef.current,
           hidingWardrobeId,
           lastDamagedAt,
           isNearSafeLantern,
@@ -1743,6 +1790,111 @@ export function GameCanvas() {
           }
         }
         ctx.restore();
+      }
+
+      // 3-B. 9번방·14번방 사이 복도 잔디 축구 피치 & 왈순 골대 렌더링
+      if (roomLayout.soccerGoal) {
+        const g = roomLayout.soccerGoal;
+        const px = toScreenX(g.pitchX);
+        const py = toScreenY(g.pitchY);
+        const pw = g.pitchW * PPM;
+        const ph = g.pitchH * PPM;
+        if (px + pw >= -80 && px <= width + 80 && py + ph >= -80 && py <= height + 80) {
+          ctx.save();
+          // 교차 줄무늬 에메랄드 잔디 피치
+          const stripeCount = 8;
+          const stripeW = pw / stripeCount;
+          for (let s = 0; s < stripeCount; s++) {
+            ctx.fillStyle = s % 2 === 0 ? '#184A32' : '#1D583C';
+            ctx.fillRect(px + s * stripeW, py, stripeW + 1, ph);
+          }
+
+          // 흰색 경기장 외곽선 & 페널티 박스 & 페널티 스팟
+          ctx.strokeStyle = 'rgba(247, 250, 252, 0.85)';
+          ctx.lineWidth = 2.4;
+          ctx.strokeRect(px + 2, py + 2, pw - 4, ph - 4);
+
+          const gx = toScreenX(g.x);
+          const gy = toScreenY(g.y);
+          const gw = g.w * PPM;
+          const gh = g.h * PPM;
+
+          // 페널티 박스
+          ctx.strokeRect(gx - 8.5 * PPM, gy - 1.4 * PPM, 8.5 * PPM, gh + 2.8 * PPM);
+          // 페널티 스팟
+          const spotX = toScreenX(g.penaltySpotX);
+          const spotY = toScreenY(g.penaltySpotY);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(spotX, spotY, 5, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 골대 내부 어두운 그물 바닥 & 체크무늬 네트
+          ctx.fillStyle = 'rgba(10, 22, 18, 0.52)';
+          ctx.fillRect(gx, gy, gw, gh);
+          ctx.strokeStyle = 'rgba(237, 242, 247, 0.42)';
+          ctx.lineWidth = 1.1;
+          for (let nx = gx + 12; nx < gx + gw; nx += 14) {
+            ctx.beginPath();
+            ctx.moveTo(nx, gy);
+            ctx.lineTo(nx, gy + gh);
+            ctx.stroke();
+          }
+          for (let ny = gy + 12; ny < gy + gh; ny += 14) {
+            ctx.beginPath();
+            ctx.moveTo(gx, ny);
+            ctx.lineTo(gx + gw, ny);
+            ctx.stroke();
+          }
+
+          // 흰색 골대 프레임 (서쪽 입구 개방, 북·남·동측 골대 바)
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.moveTo(gx, gy);
+          ctx.lineTo(gx + gw, gy);
+          ctx.lineTo(gx + gw, gy + gh);
+          ctx.lineTo(gx, gy + gh);
+          ctx.stroke();
+
+          // 골라인 점선
+          ctx.strokeStyle = '#FAF089';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([7, 5]);
+          ctx.beginPath();
+          ctx.moveTo(gx, gy);
+          ctx.lineTo(gx, gy + gh);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // 양쪽 골포스트 원형 기둥
+          for (const pyPost of [gy, gy + gh]) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.strokeStyle = '#1A202C';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(gx, pyPost, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+
+          // 골대 라벨
+          ctx.font = '700 11px DungGeunMo, monospace';
+          const goalTitle =
+            state.walsunBall.goalCount > 0
+              ? `⚽ 왈순 골대 · ${state.walsunBall.goalCount}골 🎆`
+              : '⚽ 왈순 골대 (골 시 폭죽!)';
+          const gtw = ctx.measureText(goalTitle).width + 14;
+          ctx.fillStyle = 'rgba(10, 26, 20, 0.9)';
+          ctx.strokeStyle = '#68D391';
+          ctx.lineWidth = 1.4;
+          ctx.fillRect(Math.round(gx + gw * 0.5 - gtw * 0.5), gy - 26, gtw, 20);
+          ctx.strokeRect(Math.round(gx + gw * 0.5 - gtw * 0.5), gy - 26, gtw, 20);
+          ctx.fillStyle = '#FAF089';
+          ctx.textAlign = 'center';
+          ctx.fillText(goalTitle, Math.round(gx + gw * 0.5), gy - 12);
+          ctx.restore();
+        }
       }
 
       // 4. 밀실(Rooms) 블록 바닥, 감압판 문지방 & 블록 가구 렌더링
@@ -3263,6 +3415,69 @@ export function GameCanvas() {
         }
       }
 
+      // 8-C. 26번방 보상 공 [왈순] 2.5D 렌더링 (회전 굴림 · 점프 바운스 그림자 · 근접 차기 안내)
+      if (state.walsunBall.isOnMap) {
+        const wb = state.walsunBall;
+        const bx = Math.round(toScreenX(wb.x));
+        const byGround = Math.round(toScreenY(wb.y));
+        if (bx >= -70 && bx <= width + 70 && byGround >= -70 && byGround <= height + 70) {
+          ctx.save();
+          const liftPx = Math.round(wb.z * 26);
+          const by = byGround - liftPx;
+          const ballR = 15;
+          const shadowScale = Math.max(0.42, 1 - wb.z * 0.22);
+
+          // 바닥 타원 그림자
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
+          ctx.beginPath();
+          ctx.ellipse(bx, byGround + 10, ballR * shadowScale, ballR * 0.42 * shadowScale, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 회전하는 왈순 공 본체
+          ctx.save();
+          ctx.translate(bx, by);
+          ctx.rotate(wb.spinAngle);
+          ctx.beginPath();
+          ctx.arc(0, 0, ballR, 0, Math.PI * 2);
+          ctx.closePath();
+          ctx.fillStyle = '#FFF9F0';
+          ctx.fill();
+          ctx.clip();
+          const img = walsunImgRef.current;
+          if (img && img.complete && img.naturalWidth > 0) {
+            ctx.drawImage(img, -ballR, -ballR, ballR * 2, ballR * 2);
+          } else {
+            ctx.fillStyle = '#E53E3E';
+            ctx.beginPath();
+            ctx.arc(0, 0, ballR * 0.65, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+
+          // 외곽 하이라이트 링
+          const bDist = Math.hypot(wb.x - playerPos.x, wb.y - playerPos.y);
+          ctx.strokeStyle = bDist <= 2.85 ? '#FAF089' : '#F6AD55';
+          ctx.lineWidth = bDist <= 2.85 ? 2.4 : 1.6;
+          ctx.beginPath();
+          ctx.arc(bx, by, ballR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // 공 이름표 & 차기 힌트
+          const bLabel = bDist <= 2.85 ? '⚽ 왈순 [Z] 차기' : '⚽ 왈순';
+          ctx.font = '700 10px DungGeunMo, monospace';
+          const btw = ctx.measureText(bLabel).width + 10;
+          ctx.fillStyle = 'rgba(14, 12, 22, 0.88)';
+          ctx.strokeStyle = bDist <= 2.85 ? '#F6E05E' : '#FC8181';
+          ctx.lineWidth = 1.2;
+          ctx.fillRect(Math.round(bx - btw / 2), by - ballR - 22, btw, 16);
+          ctx.strokeRect(Math.round(bx - btw / 2), by - ballR - 22, btw, 16);
+          ctx.fillStyle = '#FFF3C4';
+          ctx.textAlign = 'center';
+          ctx.fillText(bLabel, bx, by - ballR - 11);
+          ctx.restore();
+        }
+      }
+
       // 9. 미궁 공기 중 떠다니는 사각 도트 반딧불/먼지 입자
       ctx.save();
       for (let i = 0; i < 20; i++) {
@@ -3891,6 +4106,21 @@ export function GameCanvas() {
           }
         }
 
+        // 9번방·14번방 사이 복도 축구 골대(에메랄드/흰색) 및 공 [왈순](붉은/금색) 미니맵 마커
+        if (roomLayout.soccerGoal) {
+          const sg = roomLayout.soccerGoal;
+          drawMmSquare(sg.x + sg.w * 0.5, sg.y + sg.h * 0.5, '#68D391', isMapExpanded ? 8 : 6);
+        }
+        if (state.walsunBall.isOnMap) {
+          const wbFlash = Math.floor(nowMs / 240) % 2 === 0;
+          drawMmSquare(
+            state.walsunBall.x,
+            state.walsunBall.y,
+            wbFlash ? '#FF3B6B' : '#FAF089',
+            isMapExpanded ? 7 : 5
+          );
+        }
+
         // 글리치 괴물 미니맵 마커 (지옥·멸망 모드)
         if (monster) {
           const mFlash = Math.floor(nowMs / 160) % 2 === 0;
@@ -3958,6 +4188,130 @@ export function GameCanvas() {
           }
         }
 
+        ctx.restore();
+      }
+
+      // 13. 왈순 골인 축하 다연발 폭죽(Fireworks) & GOAL 배너 (1인칭 & 2.5D 공통 최상단 오버레이)
+      const fwEvent = state.lastGoalFireworkEvent;
+      if (fwEvent && fwEvent.id !== processedGoalEventIdRef.current) {
+        processedGoalEventIdRef.current = fwEvent.id;
+        goalBannerRef.current = { until: nowMs + 3400, goalCount: fwEvent.goalCount };
+        const palettes = [
+          ['#FAF089', '#F6AD55', '#FFFFFF'],
+          ['#FF3B6B', '#FF85A2', '#FFF3C4'],
+          ['#00F5FF', '#63B3ED', '#FFFFFF'],
+          ['#68D391', '#9AE6B4', '#FAF089'],
+          ['#D6BCFA', '#B794F4', '#FFFFFF'],
+          ['#F6E05E', '#FF006E', '#00F5FF'],
+          ['#FF6B6B', '#FFD93D', '#6BCB77'],
+        ];
+        const burstSpecs = [
+          { delay: 0, sx: 0.5, sy: 0.28 },
+          { delay: 220, sx: 0.28, sy: 0.34 },
+          { delay: 420, sx: 0.72, sy: 0.32 },
+          { delay: 700, sx: 0.38, sy: 0.22 },
+          { delay: 980, sx: 0.64, sy: 0.24 },
+          { delay: 1320, sx: 0.24, sy: 0.42 },
+          { delay: 1620, sx: 0.76, sy: 0.4 },
+          { delay: 1960, sx: 0.5, sy: 0.25 },
+        ];
+        for (let bi = 0; bi < burstSpecs.length; bi++) {
+          const spec = burstSpecs[bi];
+          pendingFireworkBurstsRef.current.push({
+            triggerAt: nowMs + spec.delay,
+            sxRatio: spec.sx,
+            syRatio: spec.sy,
+            palette: palettes[bi % palettes.length],
+          });
+        }
+      }
+
+      // 예약된 폭죽 폭발 생성
+      if (pendingFireworkBurstsRef.current.length > 0) {
+        const remainingBursts: typeof pendingFireworkBurstsRef.current = [];
+        for (const b of pendingFireworkBurstsRef.current) {
+          if (nowMs >= b.triggerAt) {
+            const bx = width * b.sxRatio;
+            const by = height * b.syRatio;
+            const sparkCount = 42;
+            for (let si = 0; si < sparkCount; si++) {
+              const angle = (Math.PI * 2 * si) / sparkCount + (Math.random() - 0.5) * 0.16;
+              const spd = 95 + Math.random() * 210;
+              fireworkSparksRef.current.push({
+                x: bx,
+                y: by,
+                vx: Math.cos(angle) * spd,
+                vy: Math.sin(angle) * spd - 35,
+                color: b.palette[si % b.palette.length],
+                bornAt: nowMs,
+                lifeMs: 900 + Math.random() * 650,
+                size: 2.6 + Math.random() * 2.8,
+              });
+            }
+          } else {
+            remainingBursts.push(b);
+          }
+        }
+        pendingFireworkBurstsRef.current = remainingBursts;
+      }
+
+      // 활성 폭죽 불꽃 파티클 업데이트 및 렌더링
+      if (fireworkSparksRef.current.length > 0) {
+        ctx.save();
+        const aliveSparks: typeof fireworkSparksRef.current = [];
+        for (const sp of fireworkSparksRef.current) {
+          const age = nowMs - sp.bornAt;
+          if (age > sp.lifeMs) continue;
+          const prevX = sp.x;
+          const prevY = sp.y;
+          sp.x += sp.vx * dtSec;
+          sp.y += sp.vy * dtSec;
+          sp.vx *= Math.exp(-1.55 * dtSec);
+          sp.vy = sp.vy * Math.exp(-1.2 * dtSec) + 210 * dtSec;
+
+          const alpha = Math.max(0, 1 - age / sp.lifeMs);
+          ctx.globalAlpha = alpha;
+          ctx.strokeStyle = sp.color;
+          ctx.lineWidth = sp.size * 0.75;
+          ctx.beginPath();
+          ctx.moveTo(prevX, prevY);
+          ctx.lineTo(sp.x, sp.y);
+          ctx.stroke();
+
+          ctx.fillStyle = sp.color;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, sp.size * 0.65, 0, Math.PI * 2);
+          ctx.fill();
+          aliveSparks.push(sp);
+        }
+        fireworkSparksRef.current = aliveSparks;
+        ctx.restore();
+      }
+
+      // 골인 축하 배너
+      if (nowMs < goalBannerRef.current.until) {
+        ctx.save();
+        const remain = goalBannerRef.current.until - nowMs;
+        const fade = remain < 500 ? remain / 500 : 1;
+        const bounce = Math.sin(nowMs * 0.014) * 4;
+        ctx.globalAlpha = Math.max(0, Math.min(1, fade));
+        const bannerText = `🎆 GOAL!! 왈순 ${goalBannerRef.current.goalCount}호 골인!! 🎆`;
+        ctx.font = '800 22px DungGeunMo, "Pretendard Variable", sans-serif';
+        const bw = ctx.measureText(bannerText).width + 44;
+        const bh = 48;
+        const bx = Math.round(width * 0.5 - bw * 0.5);
+        const by = Math.round(86 + bounce);
+
+        ctx.fillStyle = 'rgba(20, 10, 34, 0.92)';
+        ctx.strokeStyle = '#FAF089';
+        ctx.lineWidth = 3;
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeRect(bx, by, bw, bh);
+
+        ctx.fillStyle = '#FFF3C4';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(bannerText, width * 0.5, by + bh * 0.5 + 1);
         ctx.restore();
       }
 
@@ -4139,6 +4493,28 @@ export function GameCanvas() {
         interact();
       }
       return;
+    }
+
+    // 2.5D 시점: 공 [왈순] 직접 클릭 시 즉시 차기!
+    if (state.walsunBall.isOnMap) {
+      const PPM = 36.0;
+      const worldClickX = cameraRef.current.x + localX / PPM;
+      const worldClickY = cameraRef.current.y + localY / PPM;
+      const distClickToBall = Math.hypot(
+        worldClickX - state.walsunBall.x,
+        worldClickY - state.walsunBall.y
+      );
+      const distPlayerToBall = Math.hypot(
+        state.playerPos.x - state.walsunBall.x,
+        state.playerPos.y - state.walsunBall.y
+      );
+      if (distClickToBall <= 0.95 && distPlayerToBall <= 3.1) {
+        state.kickWalsunBall(
+          state.walsunBall.x - state.playerPos.x,
+          state.walsunBall.y - state.playerPos.y
+        );
+        return;
+      }
     }
 
     const picked2D = pickTopDownObject(localX, localY);

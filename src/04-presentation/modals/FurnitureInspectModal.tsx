@@ -971,14 +971,16 @@ export function FurnitureInspectModal() {
                   <div>
                     <div
                       className="font-serif-kr"
-                      style={{ fontSize: '1.12rem', fontWeight: 800, color: '#FFF3C4' }}
+                      style={{ fontSize: '1.15rem', fontWeight: 800, color: '#FFF3C4' }}
                     >
-                      {SECRET_ROOM_26_REWARD_NAME}
+                      ⚽ {SECRET_ROOM_26_REWARD_NAME} (26번방 비밀의 공)
                     </div>
-                    <div style={{ fontSize: '0.8rem', color: '#D6BCFA', marginTop: '4px', lineHeight: 1.5 }}>
-                      26번 비밀의 방 문제를 풀어낸 수호자만 얻을 수 있는 특별 기념 보상입니다.
+                    <div style={{ fontSize: '0.8rem', color: '#D6BCFA', marginTop: '4px', lineHeight: 1.55 }}>
+                      26번 비밀의 방 문제를 풀어 획득한 공 <strong>[왈순]</strong>이 바닥에 나타났습니다!
                       <br />
-                      소지품[I]과 하단 핫바, 최종 엔딩 인증서에 영구 보관됩니다! (+20💎 · 체력/활력 완충)
+                      몸으로 <strong>굴리고</strong> <strong>[Z] 키(또는 클릭·핫바)</strong>로 강하게 차서{' '}
+                      <strong style={{ color: '#9AE6B4' }}>9번방과 14번방 사이 복도 골대</strong>에 골을 넣으면{' '}
+                      <strong style={{ color: '#FAF089' }}>축하 폭죽</strong>이 터집니다!
                     </div>
                   </div>
                 </div>

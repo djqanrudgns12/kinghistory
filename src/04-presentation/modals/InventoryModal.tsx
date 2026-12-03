@@ -141,11 +141,22 @@ export function InventoryModal() {
                 className="font-serif-kr"
                 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#FAF089', marginTop: '2px' }}
               >
-                🏆 {secretRewards[0].nameKo || SECRET_ROOM_26_REWARD_NAME}
+                ⚽ {secretRewards[0].nameKo || SECRET_ROOM_26_REWARD_NAME} (26번방 비밀의 공)
               </div>
-              <div style={{ fontSize: '0.78rem', color: '#D6BCFA', marginTop: '3px' }}>
-                26번 비밀의 방 황실 비보 금고 문제를 풀어 획득한 영구 특별 보상입니다.
+              <div style={{ fontSize: '0.78rem', color: '#D6BCFA', marginTop: '3px', lineHeight: 1.45 }}>
+                맵에서 굴리고 [Z] 키로 찰 수 있는 공입니다. 9번방·14번방 사이 복도 골대에 골을 넣으면 폭죽이 터집니다!
               </div>
+              <button
+                type="button"
+                className="btn-imperial"
+                onClick={() => {
+                  useGameStore.getState().spawnWalsunBallAtPlayer();
+                  closeModal();
+                }}
+                style={{ marginTop: '8px', padding: '5px 12px', fontSize: '0.76rem' }}
+              >
+                ⚽ 내 앞 바닥에 왈순 꺼내기
+              </button>
             </div>
           </section>
         )}

@@ -40,6 +40,15 @@ export function MobileJoystickOverlay({
   const canDashByStamina = useGameStore((s) => s.stamina >= 15);
   const hidingWardrobeId = useGameStore((s) => s.hidingWardrobeId);
   const isMuted = useGameStore((s) => s.isMuted);
+  const ownsWalsun = useGameStore((s) =>
+    Boolean(s.session?.inventory.some((i) => i.itemType === 'SECRET_REWARD'))
+  );
+  const isNearWalsun = useGameStore(
+    (s) =>
+      s.walsunBall.isOnMap &&
+      Math.hypot(s.walsunBall.x - s.playerPos.x, s.walsunBall.y - s.playerPos.y) <= 2.85
+  );
+  const kickWalsunBall = useGameStore((s) => s.kickWalsunBall);
 
   const interact = useGameStore((s) => s.interact);
   const swingPickaxe = useGameStore((s) => s.swingPickaxe);
@@ -460,8 +469,25 @@ export function MobileJoystickOverlay({
           </div>
         )}
 
-        {/* 상단 보조 액션 칩 (시점 / 지도 / 제작대 / 제단) */}
-        <div style={{ display: 'flex', gap: '6px' }}>
+        {/* 상단 보조 액션 칩 (왈순 차기/소환 / 시점 / 지도 / 제작대 / 제단) */}
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: isLeftHanded ? 'flex-start' : 'flex-end' }}>
+          {ownsWalsun && (
+            <button
+              type="button"
+              onClick={() => kickWalsunBall()}
+              style={{
+                ...chipBtnStyle,
+                borderColor: isNearWalsun ? '#FAF089' : '#FC8181',
+                backgroundColor: isNearWalsun
+                  ? 'rgba(155, 28, 38, 0.92)'
+                  : 'rgba(64, 24, 34, 0.88)',
+                color: '#FFF3C4',
+              }}
+              title="왈순을 강하게 차거나 눈앞 바닥으로 소환"
+            >
+              {isNearWalsun ? '⚽ 왈순 차기!' : '⚽ 왈순 소환'}
+            </button>
+          )}
           {nearWorkbench && (
             <button
               type="button"

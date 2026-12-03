@@ -25,6 +25,7 @@ import { getMaskedHistoricalTitle } from '../../01-domain/entities/HistoricalObj
 import type {
   InteractMotionKind,
   PlayerMotionState,
+  WalsunBallState,
 } from '../../02-application/stores/useGameStore';
 import type { GlitchMonsterState } from '../../02-application/use-cases/GlitchMonsterAI';
 import type { Coordinate2D } from '../../01-domain/value-objects/Coordinate2D';
@@ -739,6 +740,8 @@ export interface RenderFirstPersonParams {
   litBrazierIds?: string[];
   isBrightMap?: boolean;
   monster?: GlitchMonsterState | null;
+  walsunBall?: WalsunBallState | null;
+  walsunImage?: HTMLImageElement | null;
   hidingWardrobeId?: string | null;
   lastDamagedAt?: number;
   isNearSafeLantern?: boolean;
@@ -796,6 +799,8 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
     litBrazierIds = [],
     isBrightMap = false,
     monster = null,
+    walsunBall = null,
+    walsunImage = null,
     hidingWardrobeId = null,
     lastDamagedAt = 0,
     isNearSafeLantern = false,
@@ -2704,6 +2709,151 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(tag, cx, topY - 16);
+      }
+      ctx.restore();
+    }
+  }
+
+  // 5-F. 9번방·14번방 사이 복도 3D 축구 골대 & 왈순 공 렌더링
+  if (roomLayout.soccerGoal) {
+    const g = roomLayout.soccerGoal;
+    const gCenterX = g.x + g.w * 0.5;
+    const gCenterY = g.y + g.h * 0.5;
+    const gDist = Math.hypot(playerPos.x - gCenterX, playerPos.y - gCenterY);
+    if (gDist < 42) {
+      ctx.save();
+      const postH = 2.45;
+      const drawSeg3D = (
+        ax: number,
+        ay: number,
+        az: number,
+        bx: number,
+        by: number,
+        bz: number,
+        strokeStyle: string,
+        lineWidth: number
+      ) => {
+        const p1 = projectPoint3D(ax, ay, az);
+        const p2 = projectPoint3D(bx, by, bz);
+        if (!p1 || !p2) return;
+        if (p1.occludedByWall && p2.occludedByWall) return;
+        ctx.strokeStyle = strokeStyle;
+        ctx.lineWidth = lineWidth;
+        ctx.beginPath();
+        ctx.moveTo(p1.sx, p1.sy);
+        ctx.lineTo(p2.sx, p2.sy);
+        ctx.stroke();
+      };
+
+      // 잔디 바닥 경계선 (페널티 박스)
+      drawSeg3D(g.pitchX, g.pitchY, 0.02, g.pitchX + g.pitchW, g.pitchY, 0.02, 'rgba(104, 211, 145, 0.72)', 2.4);
+      drawSeg3D(g.pitchX, g.pitchY + g.pitchH, 0.02, g.pitchX + g.pitchW, g.pitchY + g.pitchH, 0.02, 'rgba(104, 211, 145, 0.72)', 2.4);
+      drawSeg3D(g.x, g.y, 0.03, g.x, g.y + g.h, 0.03, 'rgba(255, 255, 255, 0.9)', 3);
+
+      // 그물망 격자 (뒷면 + 양측면)
+      const netColor = 'rgba(226, 232, 240, 0.45)';
+      for (let i = 1; i <= 5; i++) {
+        const ny = g.y + (g.h * i) / 6;
+        drawSeg3D(g.x + g.w, ny, 0, g.x + g.w, ny, postH, netColor, 1.1);
+        drawSeg3D(g.x, ny, postH, g.x + g.w, ny, postH, netColor, 1.0);
+      }
+      for (let j = 1; j <= 3; j++) {
+        const nz = (postH * j) / 4;
+        drawSeg3D(g.x + g.w, g.y, nz, g.x + g.w, g.y + g.h, nz, netColor, 1.1);
+        drawSeg3D(g.x, g.y, nz, g.x + g.w, g.y, nz, netColor, 1.0);
+        drawSeg3D(g.x, g.y + g.h, nz, g.x + g.w, g.y + g.h, nz, netColor, 1.0);
+      }
+
+      // 굵은 흰색 골포스트 & 크로스바 & 지지대 프레임
+      const postW = Math.max(3, Math.min(9, 60 / Math.max(4, gDist)));
+      drawSeg3D(g.x, g.y, 0, g.x, g.y, postH, '#FFFFFF', postW);
+      drawSeg3D(g.x, g.y + g.h, 0, g.x, g.y + g.h, postH, '#FFFFFF', postW);
+      drawSeg3D(g.x, g.y, postH, g.x, g.y + g.h, postH, '#FFFFFF', postW);
+      drawSeg3D(g.x, g.y, postH, g.x + g.w, g.y, postH, '#E2E8F0', postW * 0.65);
+      drawSeg3D(g.x, g.y + g.h, postH, g.x + g.w, g.y + g.h, postH, '#E2E8F0', postW * 0.65);
+      drawSeg3D(g.x + g.w, g.y, 0, g.x + g.w, g.y, postH, '#CBD5E0', postW * 0.65);
+      drawSeg3D(g.x + g.w, g.y + g.h, 0, g.x + g.w, g.y + g.h, postH, '#CBD5E0', postW * 0.65);
+      drawSeg3D(g.x + g.w, g.y, postH, g.x + g.w, g.y + g.h, postH, '#CBD5E0', postW * 0.65);
+
+      // 골대 상단 현판
+      const signP = projectPoint3D(g.x + 0.4, gCenterY, postH + 0.5);
+      if (signP && !signP.occludedByWall && signP.depthZ < 28) {
+        const label = '⚽ 왈순 골대 (골 시 폭죽!)';
+        ctx.font = '700 12px DungGeunMo, sans-serif';
+        const tw = ctx.measureText(label).width;
+        ctx.fillStyle = 'rgba(10, 26, 20, 0.9)';
+        ctx.strokeStyle = '#68D391';
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(signP.sx - tw * 0.5 - 8, signP.sy - 11, tw + 16, 22);
+        ctx.strokeRect(signP.sx - tw * 0.5 - 8, signP.sy - 11, tw + 16, 22);
+        ctx.fillStyle = '#FAF089';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, signP.sx, signP.sy);
+      }
+      ctx.restore();
+    }
+  }
+
+  if (walsunBall && walsunBall.isOnMap) {
+    const bp = projectPoint3D(walsunBall.x, walsunBall.y, 0.34 + walsunBall.z);
+    const bs = projectPoint3D(walsunBall.x, walsunBall.y, 0.02);
+    if (bp && !bp.occludedByWall && bp.depthZ < 32) {
+      ctx.save();
+      const radiusPx = Math.max(8, Math.min(82, 0.36 * bp.scale));
+
+      // 바닥 타원 그림자
+      if (bs) {
+        const shadowScale = Math.max(0.35, 1 - walsunBall.z * 0.22);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+        ctx.beginPath();
+        ctx.ellipse(bs.sx, bs.sy, radiusPx * shadowScale, radiusPx * 0.34 * shadowScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 왈순 공 본체 (스핀 회전)
+      ctx.save();
+      ctx.translate(bp.sx, bp.sy);
+      ctx.rotate(walsunBall.spinAngle);
+      ctx.beginPath();
+      ctx.arc(0, 0, radiusPx, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.fillStyle = '#FFF9F0';
+      ctx.fill();
+      ctx.clip();
+
+      if (walsunImage && walsunImage.complete && walsunImage.naturalWidth > 0) {
+        ctx.drawImage(walsunImage, -radiusPx, -radiusPx, radiusPx * 2, radiusPx * 2);
+      } else {
+        ctx.fillStyle = '#E53E3E';
+        ctx.beginPath();
+        ctx.arc(0, 0, radiusPx * 0.65, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // 외곽 입체 테두리
+      ctx.strokeStyle = '#F6E05E';
+      ctx.lineWidth = Math.max(1.4, radiusPx * 0.08);
+      ctx.beginPath();
+      ctx.arc(bp.sx, bp.sy, radiusPx, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 근접 이름표 & 차기 안내
+      const bDist = Math.hypot(walsunBall.x - playerPos.x, walsunBall.y - playerPos.y);
+      if (bDist < 12) {
+        const bTag = bDist <= 2.85 ? '⚽ 왈순 · [Z] 강하게 차기!' : '⚽ 왈순';
+        ctx.font = '700 11px DungGeunMo, sans-serif';
+        const tw = ctx.measureText(bTag).width;
+        ctx.fillStyle = 'rgba(16, 12, 24, 0.88)';
+        ctx.strokeStyle = bDist <= 2.85 ? '#F6E05E' : '#FC8181';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(bp.sx - tw * 0.5 - 7, bp.sy - radiusPx - 24, tw + 14, 18);
+        ctx.strokeRect(bp.sx - tw * 0.5 - 7, bp.sy - radiusPx - 24, tw + 14, 18);
+        ctx.fillStyle = '#FFF3C4';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(bTag, bp.sx, bp.sy - radiusPx - 15);
       }
       ctx.restore();
     }

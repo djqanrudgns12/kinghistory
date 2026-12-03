@@ -95,7 +95,15 @@ function getItemVisualMeta(
   };
 }
 
-export function OnScreenControlPanel() {
+interface OnScreenControlPanelProps {
+  hideFloatingPad?: boolean;
+  isCompactLayout?: boolean;
+}
+
+export function OnScreenControlPanel({
+  hideFloatingPad = false,
+  isCompactLayout = false,
+}: OnScreenControlPanelProps = {}) {
   const session = useGameStore((s) => s.session);
   const currentStage = useGameStore((s) => s.currentStage);
   const activeRecipe = useGameStore((s) => s.activeRecipe);
@@ -543,9 +551,19 @@ export function OnScreenControlPanel() {
       <div
         style={{
           position: 'fixed',
-          bottom: '10px',
-          left: 'clamp(14px, calc(50% - 268px), calc(100vw - 815px))',
-          maxWidth: 'calc(100vw - 292px)',
+          bottom:
+            hideFloatingPad && isCompactLayout
+              ? 'max(178px, calc(170px + env(safe-area-inset-bottom)))'
+              : 'max(10px, env(safe-area-inset-bottom))',
+          left: hideFloatingPad
+            ? '50%'
+            : 'clamp(14px, calc(50% - 268px), calc(100vw - 815px))',
+          transform: hideFloatingPad ? 'translateX(-50%)' : undefined,
+          maxWidth: hideFloatingPad
+            ? isCompactLayout
+              ? 'calc(100vw - 24px)'
+              : 'calc(100vw - 410px)'
+            : 'calc(100vw - 292px)',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -826,7 +844,8 @@ export function OnScreenControlPanel() {
         </div>
       )}
 
-      {/* 3. 우측 하단 플로팅 블록 조작창 (곡괭이 채굴 + 조사/줍기 + D-Pad) */}
+      {/* 3. 우측 하단 플로팅 블록 조작창 (곡괭이 채굴 + 조사/줍기 + D-Pad — 모바일 조이스틱 활성 시 숨김) */}
+      {!hideFloatingPad && (
       <div
         className="vault-panel"
         style={{
@@ -1171,6 +1190,7 @@ export function OnScreenControlPanel() {
           </div>
         )}
       </div>
+      )}
     </>
   );
 }

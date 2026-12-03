@@ -14,11 +14,19 @@ import { getMaskedHistoricalTitle } from '../../01-domain/entities/HistoricalObj
 import { soundService } from '../audio/SoundService';
 import { clearVirtualPadDirection, setVirtualPadDirection } from './movementInput';
 
-const STICK_RADIUS_PX = 46;
+interface MobileJoystickOverlayProps {
+  isCompactViewport?: boolean;
+}
+
 const DEADZONE = 0.12;
 const AUTO_SPRINT_THRESHOLD = 0.82;
 
-export function MobileJoystickOverlay() {
+export function MobileJoystickOverlay({
+  isCompactViewport = false,
+}: MobileJoystickOverlayProps = {}) {
+  const stickRadiusPx = isCompactViewport ? 39 : 46;
+  const stickBaseSizePx = isCompactViewport ? 114 : 132;
+  const stickKnobSizePx = isCompactViewport ? 48 : 54;
   const activeModal = useGameStore((s) => s.activeModal);
   const isPlayerDead = useGameStore((s) => s.isPlayerDead);
   const nearbyInteractive = useGameStore((s) => s.nearbyInteractive);
@@ -45,7 +53,6 @@ export function MobileJoystickOverlay() {
   const [autoSprintOnEdge, setAutoSprintOnEdge] = useState(true);
   const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isStickActive, setIsStickActive] = useState(false);
-  const [isStickSprinting, setIsStickSprinting] = useState(false);
   const [isMiningHeld, setIsMiningHeld] = useState(false);
 
   const baseRef = useRef<HTMLDivElement | null>(null);
@@ -60,45 +67,49 @@ export function MobileJoystickOverlay() {
   const mineIntervalRef = useRef<number | null>(null);
   const minePointerIdRef = useRef<number | null>(null);
 
-  const stopMiningHold = () => {
+  const clearMiningTimerOnly = () => {
     minePointerIdRef.current = null;
-    setIsMiningHeld(false);
     if (mineIntervalRef.current !== null) {
       window.clearInterval(mineIntervalRef.current);
       mineIntervalRef.current = null;
     }
   };
 
-  const resetStick = () => {
+  const stopMiningHold = () => {
+    clearMiningTimerOnly();
+    setIsMiningHeld(false);
+  };
+
+  const clearStickExternalOnly = () => {
     stickPointerIdRef.current = null;
     lastNormalizedRef.current = { nx: 0, ny: 0, mag: 0 };
-    setIsStickActive(false);
-    setIsStickSprinting(false);
-    setKnobOffset({ x: 0, y: 0 });
     clearVirtualPadDirection();
   };
 
-  // 모달 진입·사망·언마운트 시 조이스틱 및 연속 채굴 안전 초기화
+  const resetStick = () => {
+    clearStickExternalOnly();
+    setIsStickActive(false);
+    setKnobOffset({ x: 0, y: 0 });
+  };
+
+  // 모달 진입·사망·언마운트 시 외부 입력 상태 및 채굴 타이머 안전 초기화
   useEffect(() => {
     if (activeModal !== 'NONE' || isPlayerDead) {
-      resetStick();
-      stopMiningHold();
+      clearStickExternalOnly();
+      clearMiningTimerOnly();
     }
     return () => {
-      resetStick();
-      stopMiningHold();
+      clearStickExternalOnly();
+      clearMiningTimerOnly();
     };
   }, [activeModal, isPlayerDead]);
 
-  // 자동 질주 토글 변경 시 현재 스틱 입력에도 즉시 반영
+  // 자동 질주·숙이기 토글 변경 시 외부 가상패드 입력에 즉시 동기화
   useEffect(() => {
     const { nx, ny, mag } = lastNormalizedRef.current;
     if (mag > DEADZONE) {
       const sprintNow = autoSprintOnEdge && mag >= AUTO_SPRINT_THRESHOLD && !isCrouching;
-      setIsStickSprinting(sprintNow);
       setVirtualPadDirection(nx, ny, sprintNow);
-    } else {
-      setIsStickSprinting(false);
     }
   }, [autoSprintOnEdge, isCrouching]);
 
@@ -110,17 +121,16 @@ export function MobileJoystickOverlay() {
     const dxPx = clientX - stickCenterRef.current.x;
     const dyPx = clientY - stickCenterRef.current.y;
     const rawDist = Math.hypot(dxPx, dyPx);
-    const clampedDist = Math.min(STICK_RADIUS_PX, rawDist);
+    const clampedDist = Math.min(stickRadiusPx, rawDist);
     const angle = Math.atan2(dyPx, dxPx);
 
     const visualX = rawDist > 0.001 ? Math.cos(angle) * clampedDist : 0;
     const visualY = rawDist > 0.001 ? Math.sin(angle) * clampedDist : 0;
     setKnobOffset({ x: visualX, y: visualY });
 
-    const normMag = clampedDist / STICK_RADIUS_PX;
+    const normMag = clampedDist / stickRadiusPx;
     if (normMag < DEADZONE) {
       lastNormalizedRef.current = { nx: 0, ny: 0, mag: 0 };
-      setIsStickSprinting(false);
       setVirtualPadDirection(0, 0, false);
       return;
     }
@@ -132,7 +142,6 @@ export function MobileJoystickOverlay() {
     const sprintNow = autoSprintOnEdge && normMag >= AUTO_SPRINT_THRESHOLD && !isCrouching;
 
     lastNormalizedRef.current = { nx, ny, mag: normMag };
-    setIsStickSprinting(sprintNow);
     setVirtualPadDirection(nx, ny, sprintNow);
   };
 
@@ -226,7 +235,9 @@ export function MobileJoystickOverlay() {
     Math.hypot(knobOffset.x, knobOffset.y) > 4
       ? (Math.atan2(knobOffset.y, knobOffset.x) * 180) / Math.PI
       : 0;
-  const stickTiltRatio = Math.min(1, Math.hypot(knobOffset.x, knobOffset.y) / STICK_RADIUS_PX);
+  const stickTiltRatio = Math.min(1, Math.hypot(knobOffset.x, knobOffset.y) / stickRadiusPx);
+  const isStickSprinting =
+    isStickActive && autoSprintOnEdge && !isCrouching && stickTiltRatio >= AUTO_SPRINT_THRESHOLD;
 
   return (
     <>
@@ -298,8 +309,8 @@ export function MobileJoystickOverlay() {
           onLostPointerCapture={handleStickPointerUp}
           style={{
             position: 'relative',
-            width: '132px',
-            height: '132px',
+            width: `${stickBaseSizePx}px`,
+            height: `${stickBaseSizePx}px`,
             borderRadius: '50%',
             background: isStickSprinting
               ? 'radial-gradient(circle, rgba(246, 224, 94, 0.18) 0%, rgba(20, 20, 28, 0.78) 62%, rgba(212, 155, 53, 0.38) 100%)'
@@ -371,8 +382,8 @@ export function MobileJoystickOverlay() {
           {/* 중앙 엄지 스틱 노브 */}
           <div
             style={{
-              width: '54px',
-              height: '54px',
+              width: `${stickKnobSizePx}px`,
+              height: `${stickKnobSizePx}px`,
               borderRadius: '50%',
               transform: `translate3d(${knobOffset.x}px, ${knobOffset.y}px, 0)`,
               transition: isStickActive ? 'none' : 'transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1)',
@@ -492,9 +503,9 @@ export function MobileJoystickOverlay() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '56px 56px 68px',
-            gridTemplateRows: '56px 68px',
-            gap: '8px',
+            gridTemplateColumns: isCompactViewport ? '48px 48px 60px' : '56px 56px 68px',
+            gridTemplateRows: isCompactViewport ? '48px 60px' : '56px 68px',
+            gap: isCompactViewport ? '6px' : '8px',
             alignItems: 'center',
             justifyItems: 'center',
           }}

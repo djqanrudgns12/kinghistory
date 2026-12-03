@@ -4315,9 +4315,15 @@ export function GameCanvas() {
     isMouseMiningRef.current = false;
 
     const state = useGameStore.getState();
-    if (state.cameraMode === 'FIRST_PERSON' && !isPointerLocked && mouseDragLookRef.current.active) {
+    if (
+      state.cameraMode === 'FIRST_PERSON' &&
+      !isPointerLocked &&
+      mouseDragLookRef.current.active &&
+      mouseDragLookRef.current.pointerId === e.pointerId
+    ) {
       const dragged = mouseDragLookRef.current.draggedDist;
       mouseDragLookRef.current.active = false;
+      mouseDragLookRef.current.pointerId = null;
       setIsDragLooking(false);
 
       if (dragged < 6 && e.button === 0 && state.activeModal === 'NONE') {
@@ -4386,10 +4392,12 @@ export function GameCanvas() {
           }
         }
 
-        try {
-          canvasRef.current?.requestPointerLock?.();
-        } catch {
-          // 샌드박스 환경에서 Pointer Lock 미지원 시 드래그 회전 유지
+        if (e.pointerType !== 'touch') {
+          try {
+            canvasRef.current?.requestPointerLock?.();
+          } catch {
+            // 샌드박스 환경에서 Pointer Lock 미지원 시 드래그 회전 유지
+          }
         }
       }
     }
@@ -4405,6 +4413,7 @@ export function GameCanvas() {
         position: 'relative',
         overflow: 'hidden',
         userSelect: 'none',
+        touchAction: 'none',
       }}
     >
       <canvas
@@ -4413,9 +4422,18 @@ export function GameCanvas() {
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}
+        onPointerCancel={(e) => {
+          isMouseMiningRef.current = false;
+          if (mouseDragLookRef.current.pointerId === e.pointerId) {
+            mouseDragLookRef.current.active = false;
+            mouseDragLookRef.current.pointerId = null;
+            setIsDragLooking(false);
+          }
+        }}
         onPointerLeave={() => {
           isMouseMiningRef.current = false;
           mouseDragLookRef.current.active = false;
+          mouseDragLookRef.current.pointerId = null;
           setIsDragLooking(false);
           hoveredObjRef.current = null;
           setHasHoveredTarget(false);
@@ -4424,6 +4442,7 @@ export function GameCanvas() {
           display: 'block',
           width: '100%',
           height: '100%',
+          touchAction: 'none',
           cursor:
             cameraMode === 'FIRST_PERSON' && isDragLooking
               ? 'grabbing'

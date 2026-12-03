@@ -9,6 +9,7 @@ import {
 } from '../../02-application/use-cases/SpawnStageObjectsUseCase';
 import { GameCanvas } from '../game/GameCanvas';
 import { OnScreenControlPanel } from '../game/OnScreenControlPanel';
+import { MobileJoystickOverlay } from '../game/MobileJoystickOverlay';
 import { StaminaHud } from '../game/StaminaHud';
 import { QuizModal } from '../modals/QuizModal';
 import { WorkbenchModal } from '../modals/WorkbenchModal';
@@ -52,6 +53,25 @@ export function GameView() {
   const retryAfterDeath = useGameStore((s) => s.retryAfterDeath);
 
   const [isBgmMenuOpen, setIsBgmMenuOpen] = useState(false);
+
+  // 모바일·터치 기기 자동 감지 (화면 폭 ≤ 960px 또는 터치 포인터 환경에서 가상 조이스틱 자동 활성, 언제든 수동 전환 가능)
+  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 680 : false
+  );
+  const [isJoystickMode, setIsJoystickMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    const hasTouch = navigator.maxTouchPoints > 0;
+    return coarse || hasTouch || window.innerWidth <= 960;
+  });
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsCompactViewport(window.innerWidth <= 680);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   // 선택된 테마 곡 재생 및 음소거 연동
   useEffect(() => {
@@ -126,7 +146,7 @@ export function GameView() {
         display: 'flex',
         flexDirection: 'column',
         width: '100vw',
-        height: '100vh',
+        height: '100dvh',
         backgroundColor: '#07070A',
         overflow: 'hidden',
         color: '#F4F0E8',
@@ -141,10 +161,14 @@ export function GameView() {
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          padding: '0 18px',
+          gap: '10px',
+          padding: '0 14px',
           backgroundColor: '#1C1C24',
           borderBottom: '3px solid #09090D',
           boxShadow: 'inset 0 2px 0 #343444, 0 4px 12px rgba(0, 0, 0, 0.75)',
+          overflowX: 'auto',
+          overflowY: 'hidden',
+          whiteSpace: 'nowrap',
           zIndex: 20,
         }}
       >
@@ -399,6 +423,22 @@ export function GameView() {
           <button
             type="button"
             className="btn-obsidian"
+            onClick={() => setIsJoystickMode((prev) => !prev)}
+            title="모바일 360° 가상 조이스틱 & 터치 액션 패드 켜기/끄기"
+            style={{
+              padding: '5px 10px',
+              fontSize: '0.78rem',
+              borderColor: isJoystickMode ? 'rgba(246, 224, 94, 0.65)' : undefined,
+              backgroundColor: isJoystickMode ? 'rgba(84, 62, 18, 0.45)' : undefined,
+              color: isJoystickMode ? '#FAF089' : '#B5AEA0',
+            }}
+          >
+            <span>🕹️ {isJoystickMode ? '조이스틱 ON' : '조이스틱'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn-obsidian"
             onClick={toggleCameraMode}
             title="1인칭 몰입 시점 ↔ 2.5D 조감 시점 전환 [F]"
             style={{
@@ -608,19 +648,28 @@ export function GameView() {
           flex: 1,
           position: 'relative',
           width: '100%',
-          height: 'calc(100vh - 54px)',
+          height: 'calc(100dvh - 56px)',
           overflow: 'hidden',
         }}
       >
         <GameCanvas />
 
-        {/* 인게임 화면 조작창 & 소지품 드래그 퀵바 (키캡 가이드 통합) */}
-        <OnScreenControlPanel />
+        {/* 인게임 화면 조작창 & 소지품 드래그 퀵바 (조이스틱 활성 시 D-Pad 창은 숨기고 핫바만 정돈) */}
+        <OnScreenControlPanel
+          hideFloatingPad={isJoystickMode}
+          isCompactLayout={isCompactViewport}
+        />
+
+        {/* 모바일/터치 전용 360° 아날로그 조이스틱 & 우측 엄지 액션 패드 */}
+        {isJoystickMode && (
+          <MobileJoystickOverlay isCompactViewport={isCompactViewport} />
+        )}
 
         {/* 좌측 상단(XYZ 위치 배지 아래) 블록 스태미나 게이지 & 모션·채굴·시점 단축키 HUD */}
         <StaminaHud />
 
-        {/* 좌측 하단 핵심 조작 키캡 가이드 */}
+        {/* 좌측 하단 핵심 조작 키캡 가이드 (모바일 조이스틱 활성 시 겹침 방지를 위해 숨김) */}
+        {!isJoystickMode && (
         <div
           className="vault-panel"
           style={{
@@ -673,6 +722,7 @@ export function GameView() {
             <kbd className="keycap">F</kbd> 시점
           </span>
         </div>
+        )}
 
         {/* 옷장 숨기 중 하단 중앙 탈출 배너 */}
         {hidingWardrobeId && activeModal === 'NONE' && (

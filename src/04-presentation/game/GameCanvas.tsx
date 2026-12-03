@@ -1071,7 +1071,6 @@ export function GameCanvas() {
   const lastStepTimeRef = useRef<number>(0);
   const lastMineTickRef = useRef<number>(0);
   const lastDustTimeRef = useRef<number>(0);
-  const freezeComboRef = useRef<Array<{ digit: string; at: number }>>([]);
   const fpRigRef = useRef<FirstPersonMotionRig>(createInitialFpRig(initSnap.playerYaw));
   const hoveredObjRef = useRef<PlacedRoomObject | null>(null);
   const mouseDragLookRef = useRef<{
@@ -1152,39 +1151,6 @@ export function GameCanvas() {
       if (curState.activeModal !== 'NONE') return;
 
       keysDown.add(e.code);
-
-      // 비밀 커맨드 감지: 1초(1000ms) 이내에 '6262' 연속 입력 시 글리치 괴물 2초 빙결!
-      if (!e.repeat) {
-        const typedDigit =
-          e.code.startsWith('Digit')
-            ? e.code.replace('Digit', '')
-            : e.code.startsWith('Numpad')
-            ? e.code.replace('Numpad', '')
-            : /^[0-9]$/.test(e.key)
-            ? e.key
-            : null;
-        if (typedDigit !== null && /^[0-9]$/.test(typedDigit)) {
-          const nowCombo = Date.now();
-          const buf = freezeComboRef.current.filter((entry) => nowCombo - entry.at <= 1000);
-          buf.push({ digit: typedDigit, at: nowCombo });
-          if (buf.length > 4) {
-            buf.splice(0, buf.length - 4);
-          }
-          freezeComboRef.current = buf;
-
-          if (
-            buf.length === 4 &&
-            buf[0].digit === '6' &&
-            buf[1].digit === '2' &&
-            buf[2].digit === '6' &&
-            buf[3].digit === '2' &&
-            buf[3].at - buf[0].at <= 1000
-          ) {
-            freezeComboRef.current = [];
-            useGameStore.getState().freezeMonster(2000);
-          }
-        }
-      }
 
       // 숫자키 1~9 핫바 슬롯 전환
       if (e.code.startsWith('Digit')) {
@@ -1603,6 +1569,7 @@ export function GameCanvas() {
           pickaxeTier,
           lanternTier,
           isHoldingLantern: selectedHotbarIndex === 1,
+          dominantHand: state.dominantHand,
           radarActiveUntil,
           litBrazierIds,
           isBrightMap,
@@ -3228,28 +3195,23 @@ export function GameCanvas() {
 
       ctx.restore();
 
-      // 8-B. 지옥·멸망 난이도 2.5D 글리치 괴물 렌더링 (RGB 색수차·찢어진 슬라이스·다중 눈동자·빙결 결정)
+      // 8-B. 지옥·멸망 난이도 2.5D 글리치 괴물 렌더링 (RGB 색수차·찢어진 슬라이스·다중 눈동자)
       if (monster) {
         const mScrX = Math.round(toScreenX(monster.x));
         const mScrY = Math.round(toScreenY(monster.y));
         if (mScrX >= -100 && mScrX <= width + 100 && mScrY >= -100 && mScrY <= height + 100) {
           ctx.save();
-          const isFrozen = nowMs < monster.frozenUntil;
-          const tick = isFrozen ? 0 : Math.floor(nowMs / 55);
+          const tick = Math.floor(nowMs / 55);
           const isFleeing = monster.state === 'FLEE';
-          const jx = isFrozen ? 0 : Math.round(Math.sin(tick * 11.3) * 3);
+          const jx = Math.round(Math.sin(tick * 11.3) * 3);
 
-          // 어두운 글리치 오라 (빙결 시 서리 얼음 광채)
+          // 어두운 글리치 오라
           const mAura = ctx.createRadialGradient(mScrX, mScrY - 6, 4, mScrX, mScrY - 6, 48);
           mAura.addColorStop(
             0,
-            isFrozen
-              ? 'rgba(144, 205, 244, 0.52)'
-              : isFleeing
-              ? 'rgba(0, 245, 255, 0.42)'
-              : 'rgba(255, 0, 110, 0.44)'
+            isFleeing ? 'rgba(0, 245, 255, 0.42)' : 'rgba(255, 0, 110, 0.44)'
           );
-          mAura.addColorStop(0.55, isFrozen ? 'rgba(49, 130, 206, 0.25)' : 'rgba(18, 0, 32, 0.25)');
+          mAura.addColorStop(0.55, 'rgba(18, 0, 32, 0.25)');
           mAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
           ctx.fillStyle = mAura;
           ctx.beginPath();
@@ -3260,43 +3222,25 @@ export function GameCanvas() {
           for (let s = 0; s < 8; s++) {
             const sy = mScrY - 26 + s * 5;
             const sw = s < 2 ? 18 : s < 5 ? 26 : 16;
-            const tear = isFrozen
-              ? 0
-              : (tick + s * 3) % 4 === 0
-              ? Math.sin(tick * 2.7 + s) * 7
-              : 0;
+            const tear =
+              (tick + s * 3) % 4 === 0 ? Math.sin(tick * 2.7 + s) * 7 : 0;
             const sx = Math.round(mScrX - sw / 2 + jx + tear);
 
-            ctx.fillStyle = isFrozen ? 'rgba(144, 205, 244, 0.75)' : 'rgba(0, 245, 255, 0.72)';
+            ctx.fillStyle = 'rgba(0, 245, 255, 0.72)';
             ctx.fillRect(sx - 3, sy, sw, 5);
-            ctx.fillStyle = isFrozen
-              ? 'rgba(230, 255, 250, 0.65)'
-              : isFleeing
-              ? 'rgba(110, 200, 255, 0.72)'
-              : 'rgba(255, 0, 110, 0.78)';
+            ctx.fillStyle = isFleeing ? 'rgba(110, 200, 255, 0.72)' : 'rgba(255, 0, 110, 0.78)';
             ctx.fillRect(sx + 3, sy, sw, 5);
-            ctx.fillStyle = isFrozen ? '#1A365D' : '#07040C';
+            ctx.fillStyle = '#07040C';
             ctx.fillRect(sx, sy, sw, 5);
 
-            if (!isFrozen && (tick + s) % 3 === 0) {
+            if ((tick + s) % 3 === 0) {
               ctx.fillStyle = s % 2 === 0 ? '#00F5FF' : '#FF006E';
               ctx.fillRect(sx - 5, sy + 1, sw + 10, 2);
             }
           }
 
-          // 빙결 얼음 결정 블록 캡슐 오버레이
-          if (isFrozen) {
-            ctx.fillStyle = 'rgba(144, 205, 244, 0.36)';
-            ctx.strokeStyle = '#E6FFFA';
-            ctx.lineWidth = 2;
-            ctx.fillRect(mScrX - 18, mScrY - 30, 36, 46);
-            ctx.strokeRect(mScrX - 18, mScrY - 30, 36, 46);
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-            ctx.fillRect(mScrX - 14, mScrY - 26, 6, 16);
-          }
-
           // 번뜩이는 글리치 눈동자
-          ctx.fillStyle = isFrozen ? '#90CDF4' : isFleeing ? '#00F5FF' : '#FF2A4B';
+          ctx.fillStyle = isFleeing ? '#00F5FF' : '#FF2A4B';
           ctx.fillRect(mScrX - 6 + jx, mScrY - 20, 4, 3);
           ctx.fillRect(mScrX + 2 + jx, mScrY - 21, 4, 3);
           ctx.fillStyle = '#FFFFFF';
@@ -3307,12 +3251,12 @@ export function GameCanvas() {
           ctx.font = '700 10px Silkscreen, DungGeunMo, monospace';
           const mLabel = monster.thoughtLabel || (isFleeing ? '⚡ 빛에 도주 중!' : '⚠ GLITCH 괴물');
           const tw = ctx.measureText(mLabel).width + 10;
-          ctx.fillStyle = isFrozen ? 'rgba(14, 32, 54, 0.94)' : 'rgba(12, 4, 16, 0.9)';
-          ctx.strokeStyle = isFrozen ? '#90CDF4' : isFleeing ? '#00F5FF' : '#FF006E';
+          ctx.fillStyle = 'rgba(12, 4, 16, 0.9)';
+          ctx.strokeStyle = isFleeing ? '#00F5FF' : '#FF006E';
           ctx.lineWidth = 1.2;
           ctx.fillRect(Math.round(mScrX - tw / 2), mScrY - 46, tw, 16);
           ctx.strokeRect(Math.round(mScrX - tw / 2), mScrY - 46, tw, 16);
-          ctx.fillStyle = isFrozen ? '#E6FFFA' : isFleeing ? '#7CE8FF' : '#FF5C8A';
+          ctx.fillStyle = isFleeing ? '#7CE8FF' : '#FF5C8A';
           ctx.textAlign = 'center';
           ctx.fillText(mLabel, mScrX, mScrY - 35);
           ctx.restore();
@@ -3947,16 +3891,13 @@ export function GameCanvas() {
           }
         }
 
-        // 글리치 괴물 미니맵 마커 (지옥·멸망 모드, 빙결 시 얼음 시안 고정)
+        // 글리치 괴물 미니맵 마커 (지옥·멸망 모드)
         if (monster) {
-          const isMonsterFrozen = nowMs < monster.frozenUntil;
           const mFlash = Math.floor(nowMs / 160) % 2 === 0;
           drawMmSquare(
             monster.x,
             monster.y,
-            isMonsterFrozen
-              ? '#90CDF4'
-              : monster.state === 'FLEE'
+            monster.state === 'FLEE'
               ? '#00F5FF'
               : mFlash
               ? '#FF006E'

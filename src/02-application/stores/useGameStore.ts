@@ -75,6 +75,29 @@ import {
 } from '../../04-presentation/audio/SoundService';
 
 const progressRepo = new LocalProgressRepository();
+const NOTIFICATION_AUTO_HIDE_MS = 3000;
+let notificationHideTimer: ReturnType<typeof setTimeout> | null = null;
+let notificationSeq = 0;
+
+function scheduleNotificationAutoHide(
+  msg: string | null | undefined,
+  clearFn: () => void
+) {
+  if (notificationHideTimer !== null) {
+    clearTimeout(notificationHideTimer);
+    notificationHideTimer = null;
+  }
+  notificationSeq += 1;
+  if (!msg) return;
+  const currentSeq = notificationSeq;
+  notificationHideTimer = setTimeout(() => {
+    if (notificationSeq === currentSeq) {
+      notificationHideTimer = null;
+      clearFn();
+    }
+  }, NOTIFICATION_AUTO_HIDE_MS);
+}
+
 let lastLowArchHintAt = 0;
 let cachedMonsterNavGrid: MonsterNavGrid | null = null;
 let cachedMonsterNavUnlocked = false;
@@ -104,8 +127,21 @@ function isPlayerUnderLowArch(
 
 export type AppView = 'LOBBY' | 'GAME' | 'ENCYCLOPEDIA' | 'STAGE_CLEAR' | 'ENDING';
 export type CameraMode = 'FIRST_PERSON' | 'TOP_DOWN';
+export type DominantHand = 'RIGHT' | 'LEFT';
 export type PlayerMotionState = 'IDLE' | 'WALK' | 'SPRINT' | 'CROUCH' | 'JUMP' | 'DASH';
 export type InteractMotionKind = 'SEARCH' | 'PICKUP' | 'UNLOCK' | 'CRAFT' | null;
+
+const DOMINANT_HAND_STORAGE_KEY = 'obsidian_vault_dominant_hand';
+
+function loadSavedDominantHand(): DominantHand {
+  if (typeof window === 'undefined') return 'RIGHT';
+  try {
+    const saved = window.localStorage.getItem(DOMINANT_HAND_STORAGE_KEY);
+    return saved === 'LEFT' ? 'LEFT' : 'RIGHT';
+  } catch {
+    return 'RIGHT';
+  }
+}
 
 export type ModalType =
   | 'NONE'
@@ -293,6 +329,7 @@ export interface GameState {
   playerPos: Coordinate2D;
   playerFacing: 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
   cameraMode: CameraMode;
+  dominantHand: DominantHand;
   playerYaw: number;
   playerPitch: number;
   nearbyInteractive: PlacedRoomObject | null;
@@ -393,6 +430,8 @@ export interface GameState {
   // 시점 & 모션 & 스태미나 액션
   setCameraMode: (mode: CameraMode) => void;
   toggleCameraMode: () => void;
+  setDominantHand: (hand: DominantHand) => void;
+  toggleDominantHand: () => void;
   rotatePlayerLook: (deltaYaw: number, deltaPitch?: number) => void;
   stepPlayerPhysics: (params: {
     forward: number;
@@ -410,7 +449,6 @@ export interface GameState {
 
   // 글리치 괴물 AI & 옷장 은신 & 사망 재도전 액션
   stepMonsterAI: (dtSeconds: number) => void;
-  freezeMonster: (durationMs?: number) => void;
   enterWardrobe: (wardrobeId: string) => void;
   exitWardrobe: () => void;
   retryAfterDeath: () => void;
@@ -460,7 +498,45 @@ export interface GameState {
   toggleMute: () => void;
 }
 
-export const useGameStore = create<GameState>((set, get) => ({
+export const useGameStore = create<GameState>((rawSet, get) => {
+  const clearNotification = () => {
+    rawSet({ notificationMessage: null });
+  };
+
+  const set = ((
+    partial:
+      | GameState
+      | Partial<GameState>
+      | ((state: GameState) => GameState | Partial<GameState>),
+    replace?: boolean
+  ) => {
+    if (typeof partial === 'function') {
+      const wrappedUpdater = (state: GameState) => {
+        const next = partial(state);
+        if (next && typeof next === 'object' && 'notificationMessage' in next) {
+          scheduleNotificationAutoHide(next.notificationMessage, clearNotification);
+        }
+        return next;
+      };
+      if (replace) {
+        rawSet(wrappedUpdater as (state: GameState) => GameState, true);
+      } else {
+        rawSet(wrappedUpdater);
+      }
+      return;
+    }
+
+    if (partial && typeof partial === 'object' && 'notificationMessage' in partial) {
+      scheduleNotificationAutoHide(partial.notificationMessage, clearNotification);
+    }
+    if (replace) {
+      rawSet(partial as GameState, true);
+    } else {
+      rawSet(partial);
+    }
+  }) as typeof rawSet;
+
+  return {
   currentView: 'LOBBY',
   activeModal: 'NONE',
   notificationMessage: null,
@@ -475,6 +551,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   playerPos: new Coordinate2D(120, 81),
   playerFacing: 'UP',
   cameraMode: 'TOP_DOWN',
+  dominantHand: loadSavedDominantHand(),
   playerYaw: -Math.PI / 2,
   playerPitch: 0,
   nearbyInteractive: null,
@@ -872,6 +949,30 @@ export const useGameStore = create<GameState>((set, get) => ({
   toggleCameraMode: () => {
     const cur = get().cameraMode;
     get().setCameraMode(cur === 'FIRST_PERSON' ? 'TOP_DOWN' : 'FIRST_PERSON');
+  },
+
+  setDominantHand: (hand) => {
+    const state = get();
+    if (state.dominantHand === hand) return;
+    try {
+      window.localStorage.setItem(DOMINANT_HAND_STORAGE_KEY, hand);
+    } catch {
+      // localStorage 접근 불가 환경 무시
+    }
+    set({
+      dominantHand: hand,
+      notificationMessage:
+        state.currentView === 'GAME'
+          ? hand === 'LEFT'
+            ? '✋ 왼손잡이 모드 적용 — 1인칭 왼손 곡괭이·좌측 액션 패드·우측 조이스틱으로 전환되었습니다.'
+            : '🤚 오른손잡이 모드 적용 — 1인칭 오른손 곡괭이·우측 액션 패드·좌측 조이스틱으로 전환되었습니다.'
+          : state.notificationMessage,
+    });
+  },
+
+  toggleDominantHand: () => {
+    const cur = get().dominantHand;
+    get().setDominantHand(cur === 'RIGHT' ? 'LEFT' : 'RIGHT');
   },
 
   rotatePlayerLook: (deltaYaw, deltaPitch = 0) => {
@@ -1624,28 +1725,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
     get().selectStage(1);
-  },
-
-  freezeMonster: (durationMs = 2000) => {
-    const { monster, currentView, activeModal, isPlayerDead, isMuted } = get();
-    if (currentView !== 'GAME' || activeModal !== 'NONE' || isPlayerDead || !monster) {
-      return;
-    }
-    const now = Date.now();
-    const until = now + durationMs;
-    if (!isMuted) {
-      soundService.playCrystalChime();
-    }
-    set({
-      monster: {
-        ...monster,
-        vx: 0,
-        vy: 0,
-        frozenUntil: until,
-        thoughtLabel: `❄️ 빙결됨! (${(durationMs / 1000).toFixed(1)}s)`,
-      },
-      notificationMessage: `❄️ [6262 비밀 커맨드!] 글리치 괴물을 ${(durationMs / 1000).toFixed(0)}초간 완전히 빙결시켰습니다!`,
-    });
   },
 
   stepMonsterAI: (dtSeconds: number) => {
@@ -3659,4 +3738,5 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
       return { isMuted: nextMuted };
     }),
-}));
+  };
+});

@@ -39,7 +39,6 @@ export function StaminaHud() {
   const isNearSafeLantern = useGameStore((s) => s.isNearSafeLantern);
   const monsterState = useGameStore((s) => s.monster?.state ?? null);
   const monsterThought = useGameStore((s) => s.monster?.thoughtLabel ?? '');
-  const monsterFrozenUntil = useGameStore((s) => s.monster?.frozenUntil ?? 0);
   const monsterDist = useGameStore((s) => Math.round(s.monsterDistanceMeters));
 
   const triggerJump = useGameStore((s) => s.triggerJump);
@@ -75,8 +74,7 @@ export function StaminaHud() {
   const hasActiveTimers =
     nowMs < staminaBuffUntil ||
     nowMs < dashCooldownUntil ||
-    nowMs < radarActiveUntil ||
-    nowMs < monsterFrozenUntil;
+    nowMs < radarActiveUntil;
   useEffect(() => {
     if (!hasActiveTimers) return;
     const id = window.setInterval(() => setNowMs(Date.now()), 120);
@@ -241,10 +239,6 @@ export function StaminaHud() {
           ) : diffCfg.hasMonster ? (
             isNearSafeLantern ? (
               <span style={{ color: '#FAF089' }}>🏮 등불 안전지대</span>
-            ) : nowMs < monsterFrozenUntil ? (
-              <span className="tabular-nums" style={{ color: '#90CDF4' }}>
-                ❄️ 괴물 빙결 ({Math.max(0.1, (monsterFrozenUntil - nowMs) / 1000).toFixed(1)}s)
-              </span>
             ) : monsterState === 'FLEE' ? (
               <span style={{ color: '#7CE8FF' }}>⚡ 괴물 도주 중</span>
             ) : monsterState === 'STALK_WARDROBE' ? (

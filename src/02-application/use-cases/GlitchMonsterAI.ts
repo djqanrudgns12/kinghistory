@@ -28,7 +28,6 @@ export interface GlitchMonsterState {
   targetY: number;
   fleeUntil: number;
   stunnedUntil: number;
-  frozenUntil: number;
   lastSeenPlayerAt: number;
   lastSeenX: number;
   lastSeenY: number;
@@ -490,7 +489,6 @@ export function createInitialGlitchMonster(roomLayout: RoomLayout): GlitchMonste
     targetY: PATROL_ANCHORS[2].y,
     fleeUntil: 0,
     stunnedUntil: 0,
-    frozenUntil: 0,
     lastSeenPlayerAt: 0,
     lastSeenX: spawn.x,
     lastSeenY: spawn.y,
@@ -626,23 +624,6 @@ export function stepGlitchMonster(params: {
   let triggeredNoiseAlert = false;
   let triggeredWardrobeSuspect = false;
   let hitPlayerNow = false;
-
-  // 0. 6262 커맨드 빙결 상태: 2초 동안 완전 정지 (이동·공격 모두 차단)
-  if (now < next.frozenUntil) {
-    const remainSec = Math.max(0.1, (next.frozenUntil - now) / 1000);
-    next.vx = 0;
-    next.vy = 0;
-    next.thoughtLabel = `❄️ 빙결됨! (${remainSec.toFixed(1)}s)`;
-    return {
-      nextMonster: next,
-      distanceToPlayer: distToPlayer,
-      isPlayerInSafeLantern,
-      triggeredFleeNow: false,
-      triggeredNoiseAlert: false,
-      triggeredWardrobeSuspect: false,
-      hitPlayerNow: false,
-    };
-  }
 
   // 1. 등불 빛 접촉 / 플레이어가 등불 안전지대 안에서 대치 시 -> 즉시 FLEE(도주)!
   const shouldTriggerFlee =

@@ -116,6 +116,8 @@ export function OnScreenControlPanel({
   const isMuted = useGameStore((s) => s.isMuted);
   const selectedHotbarIndex = useGameStore((s) => s.selectedHotbarIndex);
   const cameraMode = useGameStore((s) => s.cameraMode);
+  const dominantHand = useGameStore((s) => s.dominantHand);
+  const isLeftHanded = dominantHand === 'LEFT';
   const isExhausted = useGameStore((s) => s.isExhausted);
   const oreShards = useGameStore((s) => s.oreShards);
   const pickaxeTier = useGameStore((s) => s.pickaxeTier);
@@ -844,13 +846,15 @@ export function OnScreenControlPanel({
         </div>
       )}
 
-      {/* 3. 우측 하단 플로팅 블록 조작창 (곡괭이 채굴 + 조사/줍기 + D-Pad — 모바일 조이스틱 활성 시 숨김) */}
+      {/* 3. 플로팅 블록 조작창 (오른손잡이=우측 하단 / 왼손잡이=좌측 하단 — 모바일 조이스틱 활성 시 숨김) */}
       {!hideFloatingPad && (
       <div
         className="vault-panel"
         style={{
           position: 'fixed',
-          right: `${16 - panelOffset.x}px`,
+          ...(isLeftHanded
+            ? { left: `${16 + panelOffset.x}px` }
+            : { right: `${16 - panelOffset.x}px` }),
           bottom: `${12 - panelOffset.y}px`,
           width: isCollapsed ? '156px' : '252px',
           zIndex: 30,

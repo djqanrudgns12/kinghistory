@@ -33,6 +33,8 @@ export function LobbyView() {
   const setBgmTrack = useGameStore((s) => s.setBgmTrack);
   const cameraMode = useGameStore((s) => s.cameraMode);
   const setCameraMode = useGameStore((s) => s.setCameraMode);
+  const dominantHand = useGameStore((s) => s.dominantHand);
+  const setDominantHand = useGameStore((s) => s.setDominantHand);
 
   const [name, setName] = useState(session?.learnerName ?? '역사 기록관');
   const [gender, setGender] = useState<CharacterGender>(session?.characterGender ?? 'MALE');
@@ -449,6 +451,80 @@ export function LobbyView() {
                 </div>
                 <div style={{ fontSize: '0.72rem', color: '#9E988C' }}>
                   회랑 구조 한눈에 파악 · 아바타 모션
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* 주 사용 손 선택 (오른손잡이 vs 왼손잡이 모드) */}
+          <div>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                color: '#B5AEA0',
+                marginBottom: '8px',
+              }}
+            >
+              <span>주 사용 손 선택 (왼손잡이 · 오른손잡이)</span>
+              <span className="font-cinzel" style={{ fontSize: '0.68rem', color: '#7D776B' }}>
+                HANDEDNESS
+              </span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <button
+                type="button"
+                className={`select-card ${dominantHand === 'LEFT' ? 'is-active' : ''}`}
+                onClick={() => setDominantHand('LEFT')}
+                style={{
+                  padding: '12px 14px',
+                  textAlign: 'left',
+                  color: '#F4F0E8',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '3px',
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: '0.88rem',
+                    fontWeight: 700,
+                    color: dominantHand === 'LEFT' ? '#F3DFA2' : '#F4F0E8',
+                  }}
+                >
+                  ✋ 왼손잡이 모드
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#9E988C' }}>
+                  왼손 곡괭이 · 좌측 액션·조작창 · 우측 조이스틱
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className={`select-card ${dominantHand === 'RIGHT' ? 'is-active' : ''}`}
+                onClick={() => setDominantHand('RIGHT')}
+                style={{
+                  padding: '12px 14px',
+                  textAlign: 'left',
+                  color: '#F4F0E8',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '3px',
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: '0.88rem',
+                    fontWeight: 700,
+                    color: dominantHand === 'RIGHT' ? '#F3DFA2' : '#F4F0E8',
+                  }}
+                >
+                  🤚 오른손잡이 (기본)
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#9E988C' }}>
+                  오른손 곡괭이 · 우측 액션·조작창 · 좌측 조이스틱
                 </div>
               </button>
             </div>

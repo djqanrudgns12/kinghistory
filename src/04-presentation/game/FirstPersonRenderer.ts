@@ -734,6 +734,7 @@ export interface RenderFirstPersonParams {
   pickaxeTier?: 1 | 2 | 3;
   lanternTier?: 1 | 2 | 3;
   isHoldingLantern?: boolean;
+  dominantHand?: 'RIGHT' | 'LEFT';
   radarActiveUntil?: number;
   litBrazierIds?: string[];
   isBrightMap?: boolean;
@@ -790,6 +791,7 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
     pickaxeTier = 1,
     lanternTier = 1,
     isHoldingLantern = false,
+    dominantHand = 'RIGHT',
     radarActiveUntil = 0,
     litBrazierIds = [],
     isBrightMap = false,
@@ -916,13 +918,14 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
 
     // 등불을 들었을 때 전방 바닥을 환하게 비추는 원형 광원 풀
     if (lanternLift > 0.02) {
+      const poolX = width * (dominantHand === 'LEFT' ? 0.54 : 0.46);
       const poolY = floorStart + (height - floorStart) * 0.56;
       const poolR = Math.max(width, height) * (0.48 + lanternLift * 0.24);
       const poolGrad = ctx.createRadialGradient(
-        width * 0.46,
+        poolX,
         poolY,
         10,
-        width * 0.46,
+        poolX,
         poolY,
         poolR
       );
@@ -2595,25 +2598,20 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
       const bodyW = bodyH * 0.48;
       const cx = mpCenter.sx;
       const topY = mpHead.sy;
-      const isFrozen = nowMs < monster.frozenUntil;
       const isFleeing = monster.state === 'FLEE';
 
-      // 글리치 지터(빙결 중에는 완전 정지!)
-      const tick = isFrozen ? 0 : Math.floor(nowMs / 55);
-      const jitterX = isFrozen ? 0 : Math.sin(tick * 12.7) * (isFleeing ? 7 : 4.5);
-      const rgbShift = isFrozen ? 2 : Math.max(3, bodyW * 0.09);
+      // 글리치 지터
+      const tick = Math.floor(nowMs / 55);
+      const jitterX = Math.sin(tick * 12.7) * (isFleeing ? 7 : 4.5);
+      const rgbShift = Math.max(3, bodyW * 0.09);
 
-      // 기괴한 글리치 오라 (빙결 시 서리 얼음 광채)
+      // 기괴한 글리치 오라
       const aura = ctx.createRadialGradient(cx, mpCenter.sy, bodyW * 0.1, cx, mpCenter.sy, bodyH * 0.72);
       aura.addColorStop(
         0,
-        isFrozen
-          ? 'rgba(144, 205, 244, 0.48)'
-          : isFleeing
-          ? 'rgba(0, 245, 255, 0.34)'
-          : 'rgba(255, 0, 110, 0.36)'
+        isFleeing ? 'rgba(0, 245, 255, 0.34)' : 'rgba(255, 0, 110, 0.36)'
       );
-      aura.addColorStop(0.55, isFrozen ? 'rgba(49, 130, 206, 0.25)' : 'rgba(18, 0, 28, 0.25)');
+      aura.addColorStop(0.55, 'rgba(18, 0, 28, 0.25)');
       aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = aura;
       ctx.beginPath();
@@ -2690,17 +2688,6 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
         const gh = Math.max(2, sliceH * 0.35);
         ctx.fillStyle = g % 3 === 0 ? '#00F5FF' : g % 3 === 1 ? '#FF006E' : '#FFFFFF';
         ctx.fillRect(gx, gy, gw, gh);
-      }
-
-      // 빙결 시 3D 반투명 얼음 결정 캡슐 오버레이
-      if (isFrozen) {
-        ctx.fillStyle = 'rgba(144, 205, 244, 0.34)';
-        ctx.strokeStyle = '#E6FFFA';
-        ctx.lineWidth = 2.4;
-        ctx.fillRect(cx - bodyW * 0.62, topY - 4, bodyW * 1.24, bodyH + 8);
-        ctx.strokeRect(cx - bodyW * 0.62, topY - 4, bodyW * 1.24, bodyH + 8);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-        ctx.fillRect(cx - bodyW * 0.48, topY + bodyH * 0.08, bodyW * 0.14, bodyH * 0.42);
       }
 
       // 괴물 상단 지능 상태 글리치 텍스트
@@ -2904,6 +2891,7 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
       outfit: resolveCharacterOutfit(characterOutfit),
       pickaxeTier,
       lanternTier,
+      dominantHand,
       swingAgeMs,
       interactAgeMs: nowMs - lastInteractAnimAt,
       interactKind: lastInteractKind,
@@ -2954,6 +2942,7 @@ function drawFirstPersonHands(
     outfit: CharacterOutfit;
     pickaxeTier: 1 | 2 | 3;
     lanternTier: 1 | 2 | 3;
+    dominantHand: 'RIGHT' | 'LEFT';
     swingAgeMs: number;
     interactAgeMs: number;
     interactKind: InteractMotionKind;
@@ -2973,6 +2962,7 @@ function drawFirstPersonHands(
     outfit,
     pickaxeTier,
     lanternTier,
+    dominantHand,
     swingAgeMs,
     interactAgeMs,
     interactKind,
@@ -3029,15 +3019,24 @@ function drawFirstPersonHands(
   const crouchHandOffset = isCrouching ? 18 : 0;
   const exhaustTremor = isExhausted ? Math.sin(nowMs * 0.025) * 2.5 : 0;
   const exhaustDrop = isExhausted ? 18 + Math.sin(nowMs * 0.007) * 7 : 0;
+  const isLeftHanded = dominantHand === 'LEFT';
+  const handSwayX = isLeftHanded ? -rig.swayX : rig.swayX;
+
+  // 왼손잡이 모드일 때는 양손 뷰모델 전체를 수평 반전 (왼손 곡괭이/상호작용, 오른손 등불)
+  if (isLeftHanded) {
+    ctx.save();
+    ctx.translate(width, 0);
+    ctx.scale(-1, 1);
+  }
 
   // ──────────────────────────────────────────────────────────────
-  // [왼손] 황실 황동 등불 (Brass Lantern + 흔들리는 불꽃 + 소매, [2] 등불 선택 시 높이 들어올림!)
+  // [보조손: 오른손잡이=왼손 / 왼손잡이=오른손] 황실 황동 등불 (Brass Lantern + 흔들리는 불꽃 + 소매)
   // ──────────────────────────────────────────────────────────────
   ctx.save();
   const lanternLift = Math.max(0, Math.min(1, rig.lanternRaiseLerp ?? 0));
   const leftBaseX =
     width * (0.16 + lanternLift * 0.075) +
-    rig.swayX * 0.85 +
+    handSwayX * 0.85 +
     (isMoving ? stepSin * 14 * sprintFactor : 0);
   const leftBaseY =
     height * (0.83 - lanternLift * 0.14) +
@@ -3053,7 +3052,7 @@ function drawFirstPersonHands(
   ctx.scale(lanternScale, lanternScale);
   const lanternTilt =
     (isMoving ? stepSin * 0.07 * sprintFactor : Math.sin(nowMs * 0.002) * 0.02) +
-    rig.swayX * 0.004 +
+    handSwayX * 0.004 +
     (motionState === 'SPRINT' ? 0.08 : 0) -
     lanternLift * 0.06;
   ctx.rotate(lanternTilt);
@@ -3118,7 +3117,7 @@ function drawFirstPersonHands(
   // 등불 본체 (진자 스윙 미세 진동 추가)
   ctx.save();
   ctx.translate(18, -42);
-  ctx.rotate(stepSin * 0.055 * sprintFactor - rig.swayX * 0.005);
+  ctx.rotate(stepSin * 0.055 * sprintFactor - handSwayX * 0.005);
 
   // 상단 황동 갓(Cap)
   ctx.fillStyle = '#8F6F38';
@@ -3206,7 +3205,7 @@ function drawFirstPersonHands(
     // 수색·유물 습득·자물쇠 해제 시 정면으로 뻗는 오른손 모션
     const t = interactAgeMs / 420;
     const reachCurve = Math.sin(t * Math.PI); // 0 -> 1 -> 0
-    const rx = width * 0.76 - reachCurve * (width * 0.19) + rig.swayX * 0.5;
+    const rx = width * 0.76 - reachCurve * (width * 0.19) + handSwayX * 0.5;
     const ry = height * 0.88 - reachCurve * (height * 0.24) + rig.swayY * 0.5;
     const rot = -0.35 - reachCurve * 0.28 + (interactKind === 'UNLOCK' ? Math.sin(t * Math.PI * 3) * 0.18 : 0);
 
@@ -3303,7 +3302,7 @@ function drawFirstPersonHands(
       ? Math.abs(Math.sin(rig.walkPhase + Math.PI * 0.5)) * 13 * sprintFactor
       : Math.sin(nowMs * 0.0024 + 1.2) * 3.5;
 
-    const rightBaseX = width * 0.83 + rig.swayX + rightWalkX + swingX * scale;
+    const rightBaseX = width * 0.83 + handSwayX + rightWalkX + swingX * scale;
     const rightBaseY =
       height * 0.86 +
       rig.swayY +
@@ -3420,4 +3419,7 @@ function drawFirstPersonHands(
   }
 
   ctx.restore();
+  if (isLeftHanded) {
+    ctx.restore();
+  }
 }

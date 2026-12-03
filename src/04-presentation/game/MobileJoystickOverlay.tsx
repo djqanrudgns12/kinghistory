@@ -33,6 +33,8 @@ export function MobileJoystickOverlay({
   const nearWorkbench = useGameStore((s) => isPlayerNearWorkbench(s.playerPos, s.roomLayout));
   const nearAltar = useGameStore((s) => isPlayerNearAltar(s.playerPos, s.roomLayout));
   const cameraMode = useGameStore((s) => s.cameraMode);
+  const dominantHand = useGameStore((s) => s.dominantHand);
+  const isLeftHanded = dominantHand === 'LEFT';
   const isCrouching = useGameStore((s) => s.isCrouching);
   const isExhausted = useGameStore((s) => s.isExhausted);
   const canDashByStamina = useGameStore((s) => s.stamina >= 15);
@@ -241,11 +243,13 @@ export function MobileJoystickOverlay({
 
   return (
     <>
-      {/* 1. 좌측 하단: 360° 아날로그 조이스틱 + 질주/숙이기 빠른 토글 */}
+      {/* 1. 360° 아날로그 조이스틱 + 질주/숙이기 빠른 토글 (오른손잡이=좌측 하단 / 왼손잡이=우측 하단) */}
       <div
         style={{
           position: 'fixed',
-          left: 'max(14px, env(safe-area-inset-left))',
+          ...(isLeftHanded
+            ? { right: 'max(14px, env(safe-area-inset-right))' }
+            : { left: 'max(14px, env(safe-area-inset-left))' }),
           bottom: 'max(18px, env(safe-area-inset-bottom))',
           zIndex: 34,
           display: 'flex',
@@ -416,16 +420,18 @@ export function MobileJoystickOverlay({
         </div>
       </div>
 
-      {/* 2. 우측 하단: 모바일 엄지 액션 버튼 클러스터 */}
+      {/* 2. 모바일 엄지 액션 버튼 클러스터 (오른손잡이=우측 하단 / 왼손잡이=좌측 하단) */}
       <div
         style={{
           position: 'fixed',
-          right: 'max(14px, env(safe-area-inset-right))',
+          ...(isLeftHanded
+            ? { left: 'max(14px, env(safe-area-inset-left))' }
+            : { right: 'max(14px, env(safe-area-inset-right))' }),
           bottom: 'max(18px, env(safe-area-inset-bottom))',
           zIndex: 34,
           display: 'flex',
           flexDirection: 'column',
-          alignItems: 'flex-end',
+          alignItems: isLeftHanded ? 'flex-start' : 'flex-end',
           gap: '8px',
           userSelect: 'none',
           touchAction: 'none',
@@ -499,24 +505,32 @@ export function MobileJoystickOverlay({
           </button>
         </div>
 
-        {/* 메인 액션 버튼 2열 클러스터 */}
+        {/* 메인 액션 버튼 2열 클러스터 (왼손잡이 모드 시 엄지 궤적 좌우 반전) */}
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: isCompactViewport ? '48px 48px 60px' : '56px 56px 68px',
+            gridTemplateColumns: isLeftHanded
+              ? isCompactViewport
+                ? '60px 48px 48px'
+                : '68px 56px 56px'
+              : isCompactViewport
+              ? '48px 48px 60px'
+              : '56px 56px 68px',
             gridTemplateRows: isCompactViewport ? '48px 60px' : '56px 68px',
             gap: isCompactViewport ? '6px' : '8px',
             alignItems: 'center',
             justifyItems: 'center',
           }}
         >
-          {/* 좌상: 도약 [Q] */}
+          {/* 도약 [Q] */}
           <button
             type="button"
             onClick={() => triggerDash()}
             disabled={isExhausted || !canDashByStamina}
             style={{
               ...roundActionBtnStyle,
+              gridRow: 1,
+              gridColumn: isLeftHanded ? 3 : 1,
               width: '54px',
               height: '54px',
               opacity: isExhausted || !canDashByStamina ? 0.42 : 0.95,
@@ -529,13 +543,15 @@ export function MobileJoystickOverlay({
             <span style={{ fontSize: '0.62rem' }}>도약</span>
           </button>
 
-          {/* 중상: 점프 [Space] */}
+          {/* 점프 [Space] */}
           <button
             type="button"
             onClick={triggerJump}
             disabled={isExhausted}
             style={{
               ...roundActionBtnStyle,
+              gridRow: 1,
+              gridColumn: 2,
               width: '54px',
               height: '54px',
               opacity: isExhausted ? 0.42 : 0.95,
@@ -548,7 +564,7 @@ export function MobileJoystickOverlay({
             <span style={{ fontSize: '0.62rem' }}>점프</span>
           </button>
 
-          {/* 우상: 연속 채굴 홀드 버튼 [R] */}
+          {/* 연속 채굴 홀드 버튼 [R] */}
           <button
             type="button"
             onPointerDown={handleMinePointerDown}
@@ -557,6 +573,8 @@ export function MobileJoystickOverlay({
             onLostPointerCapture={handleMinePointerUp}
             style={{
               ...roundActionBtnStyle,
+              gridRow: 1,
+              gridColumn: isLeftHanded ? 1 : 3,
               width: '62px',
               height: '62px',
               background: isMiningHeld || isNearbySealedBlock
@@ -574,15 +592,17 @@ export function MobileJoystickOverlay({
             <span style={{ fontSize: '0.66rem', fontWeight: 800 }}>채굴</span>
           </button>
 
-          {/* 좌하: 빈 공간 (핫바와 간격 유지) */}
-          <div />
+          {/* 빈 공간 (핫바와 간격 유지) */}
+          <div style={{ gridRow: 2, gridColumn: isLeftHanded ? 3 : 1 }} />
 
-          {/* 중하: 1인칭 시점일 때 안내 또는 보조 버튼 */}
+          {/* 가방 [I] */}
           <button
             type="button"
             onClick={() => openModal('INVENTORY')}
             style={{
               ...roundActionBtnStyle,
+              gridRow: 2,
+              gridColumn: 2,
               width: '52px',
               height: '52px',
               borderColor: 'rgba(185, 154, 94, 0.45)',
@@ -594,13 +614,15 @@ export function MobileJoystickOverlay({
             <span style={{ fontSize: '0.6rem' }}>가방</span>
           </button>
 
-          {/* 우하: 대형 메인 상호작용 버튼 [V] */}
+          {/* 대형 메인 상호작용 버튼 [V] */}
           <button
             type="button"
             onClick={handlePrimaryAction}
             disabled={!primaryActive}
             style={{
               ...roundActionBtnStyle,
+              gridRow: 2,
+              gridColumn: isLeftHanded ? 1 : 3,
               width: '68px',
               height: '68px',
               background: hidingWardrobeId

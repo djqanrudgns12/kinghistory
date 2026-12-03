@@ -53,6 +53,11 @@ import {
   type LabReagentId,
   type LabExperimentOutcome,
 } from '../../01-domain/entities/LabExperiment';
+import {
+  SECRET_ROOM_26_REWARD_ID,
+  SECRET_ROOM_26_REWARD_IMAGE,
+  SECRET_ROOM_26_REWARD_NAME,
+} from '../../01-domain/constants/secretRoom26Reward';
 import { solveQuizUseCase, type SolveQuizResult } from '../use-cases/SolveQuizUseCase';
 import { craftKeyToolUseCase, type CraftResult } from '../use-cases/CraftKeyToolUseCase';
 import {
@@ -267,8 +272,8 @@ function computeNearbyInteractive(
         const furn = roomLayout.allFurniture.find((f) => f.id === obj.id);
         const alreadyCleared =
           furn && furn.isSearched && (!furn.hiddenPayload || furn.hiddenPayload.isCollected);
-        if (furn?.type === 'LAB_COUNTER') {
-          // 과학 실험대는 하단 수색 완료 후에도 언제든 상판 실험이 가능하도록 우선 타겟팅 유지
+        if (furn?.type === 'LAB_COUNTER' || furn?.id === 'fc_secret26_safe') {
+          // 과학 실험대·26번방 비보 금고는 수색 완료 후에도 언제든 실험·비밀 문제 보상을 이용할 수 있도록 우선 타겟팅 유지
           priorityPenalty = alreadyCleared ? -0.4 : -1.4;
         } else if (alreadyCleared) {
           priorityPenalty = 12;
@@ -487,9 +492,10 @@ export interface GameState {
   removeFromAltar: (slotIndex: number) => void;
   verifyAltar: () => void;
 
-  // 잠긴 출구방·26번 비밀의 방 개방 & 스테이지 탈출 & 오디오 제어
+  // 잠긴 출구방·26번 비밀의 방 개방·보상 & 스테이지 탈출 & 오디오 제어
   unlockExitRoomDoor: () => void;
   unlockSecretRoom26Door: () => void;
+  claimSecretRoom26Reward: () => boolean;
   tryExitGate: () => void;
   nextStage: () => void;
   restartUnifiedRun: () => void;
@@ -3641,8 +3647,55 @@ export const useGameStore = create<GameState>((rawSet, get) => {
       playerHp: maxPlayerHp,
       nearbyInteractive: refreshedNearest,
       notificationMessage:
-        '🔓 [26번방 · 비밀의 방 개방!] 퍼즐 4조각이 하나로 공명하며 비밀의 방이 열렸습니다! (+15💎 · 체력·활력 완충 · 30초 레이더)',
+        '🔓 [26번방 · 비밀의 방 개방!] 퍼즐 4조각이 하나로 공명하며 비밀의 방이 열렸습니다! (+15💎 · 체력·활력 완충 · 30초 레이더) — 중앙 황실 비보 금고에서 비밀 문제를 풀어 특별 보상을 획득하세요!',
     });
+  },
+
+  claimSecretRoom26Reward: () => {
+    const {
+      currentStage,
+      session,
+      oreShards,
+      maxStamina,
+      maxPlayerHp,
+      staminaBuffUntil,
+      isMuted,
+    } = get();
+    if (!currentStage || !session) return false;
+
+    const alreadyClaimed = session.inventory.some(
+      (i) => i.itemId === SECRET_ROOM_26_REWARD_ID || i.itemType === 'SECRET_REWARD'
+    );
+    if (alreadyClaimed) {
+      return false;
+    }
+
+    session.inventory.push({
+      itemId: SECRET_ROOM_26_REWARD_ID,
+      itemType: 'SECRET_REWARD',
+      nameKo: SECRET_ROOM_26_REWARD_NAME,
+      stageId: currentStage.stageId,
+      imageUrl: SECRET_ROOM_26_REWARD_IMAGE,
+    });
+    progressRepo.saveSession(session);
+
+    if (!isMuted) {
+      soundService.playQuizCorrect();
+      soundService.playCrystalChime();
+    }
+
+    const now = Date.now();
+    set({
+      session: cloneSession(session),
+      oreShards: oreShards + 20,
+      stamina: maxStamina,
+      isExhausted: false,
+      staminaRecoveryDelayUntil: 0,
+      staminaBuffUntil: Math.max(staminaBuffUntil, now + 60000),
+      playerHp: maxPlayerHp,
+      notificationMessage: `🎉 [26번방 비밀 문제 정답!] 특별 보상 [${SECRET_ROOM_26_REWARD_NAME}] 획득! (+20💎 · 체력·활력 완충 · 소지품[I]에 영구 보관)`,
+    });
+    return true;
   },
 
   tryExitGate: () => {

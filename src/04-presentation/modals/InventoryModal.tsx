@@ -3,6 +3,10 @@
 import { useGameStore } from '../../02-application/stores/useGameStore';
 import { isPlayerNearWorkbench } from '../../02-application/use-cases/SpawnStageObjectsUseCase';
 import { classifyCraftingItemRole } from '../../01-domain/entities/CraftingRecipe';
+import {
+  SECRET_ROOM_26_REWARD_IMAGE,
+  SECRET_ROOM_26_REWARD_NAME,
+} from '../../01-domain/constants/secretRoom26Reward';
 import { getObjectById } from '../../03-infrastructure/storage/seed-objects';
 
 export function InventoryModal() {
@@ -40,6 +44,7 @@ export function InventoryModal() {
       i.itemType === 'FINAL_ITEM'
   );
   const keys = session.inventory.filter((i) => i.itemType === 'KEY');
+  const secretRewards = session.inventory.filter((i) => i.itemType === 'SECRET_REWARD');
 
   return (
     <div
@@ -95,6 +100,55 @@ export function InventoryModal() {
             닫기 <kbd className="keycap">ESC</kbd>
           </button>
         </div>
+
+        {/* 26번방 특별 보상 배지 (획득 시 표시) */}
+        {secretRewards.length > 0 && (
+          <section
+            style={{
+              background:
+                'linear-gradient(135deg, rgba(44, 24, 68, 0.85) 0%, rgba(16, 14, 24, 0.92) 100%)',
+              padding: '15px 18px',
+              borderRadius: '8px',
+              border: '1.5px solid rgba(246, 224, 94, 0.55)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '16px',
+            }}
+          >
+            <img
+              src={secretRewards[0].imageUrl || SECRET_ROOM_26_REWARD_IMAGE}
+              alt={secretRewards[0].nameKo || SECRET_ROOM_26_REWARD_NAME}
+              style={{
+                width: '74px',
+                height: '74px',
+                objectFit: 'contain',
+                borderRadius: '50%',
+                backgroundColor: '#FFFFFF',
+                padding: '5px',
+                border: '2px solid #F6E05E',
+                boxShadow: '0 0 18px rgba(246, 224, 94, 0.4)',
+                flexShrink: 0,
+              }}
+            />
+            <div>
+              <div
+                className="font-cinzel"
+                style={{ fontSize: '0.68rem', color: '#E9D8FD', letterSpacing: '0.12em' }}
+              >
+                ROOM 26 SECRET REWARD
+              </div>
+              <div
+                className="font-serif-kr"
+                style={{ fontSize: '1.05rem', fontWeight: 800, color: '#FAF089', marginTop: '2px' }}
+              >
+                🏆 {secretRewards[0].nameKo || SECRET_ROOM_26_REWARD_NAME}
+              </div>
+              <div style={{ fontSize: '0.78rem', color: '#D6BCFA', marginTop: '3px' }}>
+                26번 비밀의 방 황실 비보 금고 문제를 풀어 획득한 영구 특별 보상입니다.
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* 열쇠 · 조합법 도면 · 공작 장비 */}
         <section

@@ -87,6 +87,14 @@ function getItemVisualMeta(
       bgColor: 'rgba(183, 148, 244, 0.28)',
     };
   }
+  if (item.itemType === 'SECRET_REWARD') {
+    return {
+      icon: '🏆',
+      badge: '26번보상',
+      borderColor: '#F6E05E',
+      bgColor: 'rgba(128, 90, 213, 0.32)',
+    };
+  }
   return {
     icon: '🏺',
     badge: '유물',
@@ -791,7 +799,23 @@ export function OnScreenControlPanel({
                     {slotNumber}
                   </span>
                 )}
-                <span style={{ fontSize: '1.1rem', lineHeight: 1 }}>{meta.icon}</span>
+                {item.imageUrl ? (
+                  <img
+                    src={item.imageUrl}
+                    alt={item.nameKo}
+                    style={{
+                      width: '24px',
+                      height: '24px',
+                      objectFit: 'contain',
+                      borderRadius: '50%',
+                      backgroundColor: '#FFFFFF',
+                      padding: '1px',
+                      border: '1px solid #F6E05E',
+                    }}
+                  />
+                ) : (
+                  <span style={{ fontSize: '1.1rem', lineHeight: 1 }}>{meta.icon}</span>
+                )}
                 <span
                   className="font-pixel"
                   style={{

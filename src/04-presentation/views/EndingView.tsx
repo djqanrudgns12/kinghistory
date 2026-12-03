@@ -1,6 +1,10 @@
 // 최종 엔딩 에필로그 뷰 — 학교의 비밀이야기 수호 인증서
 
 import { APP_NAME, APP_VERSION_LABEL } from '../../01-domain/constants/appMetadata';
+import {
+  SECRET_ROOM_26_REWARD_IMAGE,
+  SECRET_ROOM_26_REWARD_NAME,
+} from '../../01-domain/constants/secretRoom26Reward';
 import { useGameStore } from '../../02-application/stores/useGameStore';
 import { getDifficultyConfig } from '../../01-domain/entities/PlayerCharacter';
 
@@ -14,6 +18,7 @@ export function EndingView() {
   const totalQuizzes = session.quizLogs.length;
   const correctQuizzes = session.quizLogs.filter((q) => q.isCorrect).length;
   const accuracy = totalQuizzes > 0 ? Math.round((correctQuizzes / totalQuizzes) * 100) : 100;
+  const secret26Reward = session.inventory.find((i) => i.itemType === 'SECRET_REWARD');
 
   return (
     <div
@@ -157,6 +162,44 @@ export function EndingView() {
               <strong className="tabular-nums">{session.collectedObjectIds.length} / 150 종</strong>
             </div>
           </div>
+
+          {secret26Reward && (
+            <div
+              style={{
+                marginTop: '6px',
+                padding: '12px 14px',
+                borderRadius: '8px',
+                background: 'rgba(44, 24, 68, 0.55)',
+                border: '1px solid rgba(246, 224, 94, 0.5)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '14px',
+              }}
+            >
+              <img
+                src={secret26Reward.imageUrl || SECRET_ROOM_26_REWARD_IMAGE}
+                alt={secret26Reward.nameKo || SECRET_ROOM_26_REWARD_NAME}
+                style={{
+                  width: '56px',
+                  height: '56px',
+                  objectFit: 'contain',
+                  borderRadius: '50%',
+                  backgroundColor: '#FFFFFF',
+                  padding: '4px',
+                  border: '2px solid #F6E05E',
+                  flexShrink: 0,
+                }}
+              />
+              <div>
+                <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#FAF089' }}>
+                  🏆 {secret26Reward.nameKo || SECRET_ROOM_26_REWARD_NAME} 보유
+                </div>
+                <div style={{ fontSize: '0.76rem', color: '#D6BCFA', marginTop: '2px' }}>
+                  26번 비밀의 방 황실 비보 금고 비밀 문제를 완벽히 해결한 명예 수호자
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: '12px', width: '100%', marginTop: '6px' }}>

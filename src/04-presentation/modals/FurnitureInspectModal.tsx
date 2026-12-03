@@ -14,6 +14,12 @@ import {
   getLabReagentById,
   type LabReagentId,
 } from '../../01-domain/entities/LabExperiment';
+import {
+  SECRET_ROOM_26_QUIZ,
+  SECRET_ROOM_26_REWARD_ID,
+  SECRET_ROOM_26_REWARD_IMAGE,
+  SECRET_ROOM_26_REWARD_NAME,
+} from '../../01-domain/constants/secretRoom26Reward';
 import { soundService } from '../audio/SoundService';
 
 function getMaterialBadge(mat: CraftingMaterial): { code: string; label: string; color: string } {
@@ -33,17 +39,22 @@ export function FurnitureInspectModal() {
   const activeFurniture = useGameStore((s) => s.activeFurniture);
   const roomLayout = useGameStore((s) => s.roomLayout);
   const currentStage = useGameStore((s) => s.currentStage);
+  const session = useGameStore((s) => s.session);
   const isMuted = useGameStore((s) => s.isMuted);
   const completedExperimentIds = useGameStore((s) => s.completedExperimentIds);
   const lastExperimentResult = useGameStore((s) => s.lastExperimentResult);
   const collectFromFurniture = useGameStore((s) => s.collectFromFurniture);
   const startQuizFromFurniture = useGameStore((s) => s.startQuizFromFurniture);
   const runLabExperiment = useGameStore((s) => s.runLabExperiment);
+  const claimSecretRoom26Reward = useGameStore((s) => s.claimSecretRoom26Reward);
   const closeModal = useGameStore((s) => s.closeModal);
 
   const [reagentSlotA, setReagentSlotA] = useState<LabReagentId | null>(null);
   const [reagentSlotB, setReagentSlotB] = useState<LabReagentId | null>(null);
   const [isLabReacting, setIsLabReacting] = useState(false);
+  const [secret26SelectedOption, setSecret26SelectedOption] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
+  const [secret26WrongAttempt, setSecret26WrongAttempt] = useState(false);
+  const [secret26JustWon, setSecret26JustWon] = useState(false);
 
   const readyAtRef = useRef<number>(0);
 
@@ -68,11 +79,12 @@ export function FurnitureInspectModal() {
 
       if (!isActionKey) return;
 
-      // 실험대에서는 미수거 아이템이 없을 때 실수로 Space/Enter로 창이 닫히지 않도록 보호 ([V] 또는 [ESC]로 닫기)
+      // 실험대·26번방 비밀 금고에서는 미수거 아이템이 없을 때 실수로 Space/Enter로 창이 닫히지 않도록 보호 ([V] 또는 [ESC]로 닫기)
       const payload = activeFurniture.hiddenPayload;
-      const isLabWithoutPayload =
-        activeFurniture.type === 'LAB_COUNTER' && (!payload || payload.isCollected);
-      if (isLabWithoutPayload && (e.code === 'Space' || e.code === 'Enter')) {
+      const isInteractivePanelWithoutPayload =
+        (activeFurniture.type === 'LAB_COUNTER' || activeFurniture.id === 'fc_secret26_safe') &&
+        (!payload || payload.isCollected);
+      if (isInteractivePanelWithoutPayload && (e.code === 'Space' || e.code === 'Enter')) {
         return;
       }
 
@@ -153,6 +165,25 @@ export function FurnitureInspectModal() {
 
   const handleStartQuizClick = () => {
     startQuizFromFurniture(activeFurniture.id);
+  };
+
+  const isSecret26Safe = activeFurniture.id === 'fc_secret26_safe';
+  const hasSecret26Reward = Boolean(
+    session?.inventory.some(
+      (i) => i.itemId === SECRET_ROOM_26_REWARD_ID || i.itemType === 'SECRET_REWARD'
+    )
+  );
+
+  const handleSubmitSecret26Answer = () => {
+    if (!secret26SelectedOption) return;
+    if (secret26SelectedOption === SECRET_ROOM_26_QUIZ.correctKey) {
+      setSecret26WrongAttempt(false);
+      setSecret26JustWon(true);
+      claimSecretRoom26Reward();
+    } else {
+      setSecret26WrongAttempt(true);
+      if (!isMuted) soundService.playQuizWrong();
+    }
   };
 
   const isLabCounter = activeFurniture.type === 'LAB_COUNTER';
@@ -859,6 +890,241 @@ export function FurnitureInspectModal() {
                 })}
               </div>
             </div>
+          </div>
+        )}
+
+        {/* 3-B4. 26번방(비밀의 방) 황실 비보 금고: 비밀 문제 & 특별 이미지 보상 */}
+        {isSecret26Safe && (
+          <div
+            style={{
+              background:
+                'linear-gradient(160deg, rgba(40, 22, 62, 0.94) 0%, rgba(16, 14, 26, 0.98) 100%)',
+              border: `1.5px solid ${hasSecret26Reward ? '#F6E05E' : '#B794F4'}`,
+              borderRadius: '10px',
+              padding: '18px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+            }}
+          >
+            {hasSecret26Reward ? (
+              <>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                  }}
+                >
+                  <span
+                    className="font-serif-kr"
+                    style={{ fontSize: '1.02rem', fontWeight: 800, color: '#FAF089' }}
+                  >
+                    🏆 {secret26JustWon ? '26번방 비밀 문제 정답! 특별 보상 획득!' : '26번방 비밀 보상 획득 완료'}
+                  </span>
+                  <span
+                    className="font-cinzel"
+                    style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      padding: '3px 9px',
+                      borderRadius: '4px',
+                      backgroundColor: 'rgba(246, 224, 94, 0.18)',
+                      border: '1px solid rgba(246, 224, 94, 0.55)',
+                      color: '#FFF3C4',
+                    }}
+                  >
+                    ROOM 26 REWARD
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '12px',
+                    padding: '18px 16px',
+                    borderRadius: '10px',
+                    background:
+                      'radial-gradient(circle at center, rgba(246, 224, 94, 0.16) 0%, rgba(12, 10, 20, 0.9) 75%)',
+                    border: '1px solid rgba(246, 224, 94, 0.45)',
+                    textAlign: 'center',
+                  }}
+                >
+                  <img
+                    src={SECRET_ROOM_26_REWARD_IMAGE}
+                    alt={SECRET_ROOM_26_REWARD_NAME}
+                    style={{
+                      width: '148px',
+                      height: '148px',
+                      objectFit: 'contain',
+                      borderRadius: '50%',
+                      backgroundColor: '#FFFFFF',
+                      padding: '8px',
+                      border: '3px solid #F6E05E',
+                      boxShadow: '0 0 28px rgba(246, 224, 94, 0.45)',
+                    }}
+                  />
+                  <div>
+                    <div
+                      className="font-serif-kr"
+                      style={{ fontSize: '1.12rem', fontWeight: 800, color: '#FFF3C4' }}
+                    >
+                      {SECRET_ROOM_26_REWARD_NAME}
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: '#D6BCFA', marginTop: '4px', lineHeight: 1.5 }}>
+                      26번 비밀의 방 문제를 풀어낸 수호자만 얻을 수 있는 특별 기념 보상입니다.
+                      <br />
+                      소지품[I]과 하단 핫바, 최종 엔딩 인증서에 영구 보관됩니다! (+20💎 · 체력/활력 완충)
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    fontSize: '0.78rem',
+                    color: '#C6F6D5',
+                    backgroundColor: 'rgba(20, 48, 34, 0.55)',
+                    border: '1px solid rgba(104, 211, 145, 0.35)',
+                    borderRadius: '6px',
+                    padding: '10px 12px',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  ✓ {SECRET_ROOM_26_QUIZ.explanation}
+                </div>
+              </>
+            ) : (
+              <>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                  }}
+                >
+                  <span
+                    className="font-serif-kr"
+                    style={{ fontSize: '0.98rem', fontWeight: 800, color: '#E9D8FD' }}
+                  >
+                    🔐 {SECRET_ROOM_26_QUIZ.title}
+                  </span>
+                  <span
+                    className="font-cinzel"
+                    style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      padding: '3px 9px',
+                      borderRadius: '4px',
+                      backgroundColor: 'rgba(183, 148, 244, 0.18)',
+                      border: '1px solid rgba(183, 148, 244, 0.5)',
+                      color: '#E9D8FD',
+                    }}
+                  >
+                    SECRET CHALLENGE
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    fontSize: '0.92rem',
+                    fontWeight: 700,
+                    color: '#FAF5FF',
+                    lineHeight: 1.6,
+                    backgroundColor: 'rgba(10, 8, 18, 0.72)',
+                    border: '1px solid rgba(183, 148, 244, 0.3)',
+                    borderRadius: '8px',
+                    padding: '13px 15px',
+                  }}
+                >
+                  Q. {SECRET_ROOM_26_QUIZ.question}
+                  <div style={{ fontSize: '0.76rem', color: '#B794F4', fontWeight: 500, marginTop: '6px' }}>
+                    💡 {SECRET_ROOM_26_QUIZ.hint}
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  {SECRET_ROOM_26_QUIZ.options.map((opt) => {
+                    const selected = secret26SelectedOption === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => {
+                          setSecret26SelectedOption(opt.key);
+                          setSecret26WrongAttempt(false);
+                        }}
+                        style={{
+                          textAlign: 'left',
+                          padding: '11px 12px',
+                          borderRadius: '8px',
+                          border: `1.5px solid ${selected ? '#F6E05E' : 'rgba(183, 148, 244, 0.32)'}`,
+                          backgroundColor: selected
+                            ? 'rgba(246, 224, 94, 0.16)'
+                            : 'rgba(18, 14, 28, 0.85)',
+                          color: selected ? '#FFF3C4' : '#E9D8FD',
+                          fontSize: '0.86rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                        }}
+                      >
+                        <span
+                          className="font-cinzel"
+                          style={{
+                            width: '22px',
+                            height: '22px',
+                            borderRadius: '4px',
+                            backgroundColor: selected ? '#F6E05E' : 'rgba(183, 148, 244, 0.22)',
+                            color: selected ? '#141218' : '#E9D8FD',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '0.74rem',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {opt.key}
+                        </span>
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {secret26WrongAttempt && (
+                  <div
+                    style={{
+                      fontSize: '0.8rem',
+                      color: '#FEB2B2',
+                      backgroundColor: 'rgba(116, 26, 36, 0.45)',
+                      border: '1px solid rgba(252, 129, 129, 0.45)',
+                      borderRadius: '6px',
+                      padding: '8px 12px',
+                    }}
+                  >
+                    ✖ 아쉽습니다! 정답이 아닙니다. 힌트를 참고해 다시 선택해 보세요.
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="btn-imperial"
+                  disabled={!secret26SelectedOption}
+                  onClick={handleSubmitSecret26Answer}
+                  style={{ width: '100%', padding: '12px 16px', fontSize: '0.9rem' }}
+                >
+                  🏆 정답 제출하고 26번방 특별 보상 받기
+                </button>
+              </>
+            )}
           </div>
         )}
 

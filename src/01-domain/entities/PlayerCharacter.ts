@@ -159,10 +159,12 @@ export interface InventoryItem {
     | 'INTERMEDIATE_TOOL'
     | 'FINAL_ITEM'
     | 'KEY'
-    | 'PUZZLE_PIECE';
+    | 'PUZZLE_PIECE'
+    | 'SECRET_REWARD';
   nameKo: string;
   stageId: string;
   materialRole?: 'ROD' | 'CORD' | 'MAGNET';
+  imageUrl?: string;
 }
 
 export interface QuizLog {

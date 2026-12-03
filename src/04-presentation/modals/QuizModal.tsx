@@ -80,12 +80,17 @@ export function QuizModal() {
         style={{
           width: '100%',
           maxWidth: '700px',
+          maxHeight: '90dvh',
+          overflowY: 'auto',
+          overscrollBehavior: 'contain',
+          WebkitOverflowScrolling: 'touch',
+          touchAction: 'pan-y',
           borderRadius: '2px',
-          padding: '30px 32px',
+          padding: '26px 28px',
           color: '#F4F0E8',
           display: 'flex',
           flexDirection: 'column',
-          gap: '22px',
+          gap: '20px',
         }}
       >
         {/* 상단 헤더 & 80초 아카이브 링 타이머 */}

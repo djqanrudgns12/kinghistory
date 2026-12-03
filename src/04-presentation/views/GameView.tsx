@@ -149,6 +149,7 @@ export function GameView() {
         height: '100dvh',
         backgroundColor: '#07070A',
         overflow: 'hidden',
+        overscrollBehavior: 'none',
         color: '#F4F0E8',
         userSelect: 'none',
       }}

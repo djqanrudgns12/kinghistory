@@ -8,7 +8,17 @@
   font-display: swap;
 }
 
-html,
+html {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  background-color: #0b0b10;
+  overflow-x: clip;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 body {
   margin: 0;
   padding: 0;
@@ -17,9 +27,8 @@ body {
   background-color: #0b0b10;
   color: var(--color-text-primary);
   font-family: var(--font-sans);
-  overflow-x: hidden;
-  overscroll-behavior: none;
-  touch-action: manipulation;
+  overflow-x: clip;
+  overflow-y: visible;
   -webkit-tap-highlight-color: transparent;
   image-rendering: pixelated;
 }
@@ -315,11 +324,20 @@ body {
   justify-content: center;
   align-items: center;
   z-index: 100;
-  padding: 20px;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   animation: vaultBackdropIn 120ms linear;
 }
 
 .vault-modal-panel {
+  max-height: 90dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   animation: vaultModalIn 140ms steps(4);
 }
 

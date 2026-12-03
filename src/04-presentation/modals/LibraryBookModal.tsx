@@ -93,7 +93,7 @@ export function LibraryBookModal() {
         style={{
           width: '100%',
           maxWidth: '860px',
-          maxHeight: '90vh',
+          maxHeight: '90dvh',
           backgroundColor: '#1E1712',
           border: '4px solid #0E0906',
           borderRadius: '2px',

@@ -274,6 +274,9 @@ export function FurnitureInspectModal() {
         alignItems: 'center',
         zIndex: 95,
         padding: '16px',
+        overflowY: 'auto',
+        overscrollBehavior: 'contain',
+        touchAction: 'pan-y',
       }}
     >
       <div
@@ -284,8 +287,11 @@ export function FurnitureInspectModal() {
             activeFurniture.type === 'NOTICE_BOARD' || activeFurniture.type === 'LAB_COUNTER'
               ? '720px'
               : '560px',
-          maxHeight: '88vh',
+          maxHeight: '88dvh',
           overflowY: 'auto',
+          overscrollBehavior: 'contain',
+          WebkitOverflowScrolling: 'touch',
+          touchAction: 'pan-y',
           borderColor: hasActiveDiscovery ? '#ECC94B' : '#09090D',
           padding: '24px 26px',
           color: '#F4F0E8',

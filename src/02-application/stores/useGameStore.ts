@@ -78,8 +78,26 @@ import {
   BGM_TRACKS,
   type BgmTrackId,
 } from '../../04-presentation/audio/SoundService';
+import {
+  coopTransport,
+  normalizeRoomCode,
+  type CoopPingData,
+  type CoopPlayerProfile,
+  type CoopRole,
+  type CoopStatus,
+  type CoopTransportKind,
+  type CoopWorldSnapshot,
+  type RemotePartnerState,
+} from '../../03-infrastructure/multiplayer/CoopRoomTransport';
 
 const progressRepo = new LocalProgressRepository();
+let coopCallbacksBound = false;
+let lastCoopStateSentAt = 0;
+let lastCoopMonsterSentAt = 0;
+let lastCoopWorldSigSent = '';
+let lastCoopWorldCheckAt = 0;
+let applyingRemoteCoopWorld = false;
+let latestCoopProfile: CoopPlayerProfile | null = null;
 const NOTIFICATION_AUTO_HIDE_MS = 3000;
 let notificationHideTimer: ReturnType<typeof setTimeout> | null = null;
 let notificationSeq = 0;
@@ -184,6 +202,14 @@ export type ModalType =
   | 'GAME_OVER';
 
 export type { GlitchMonsterState };
+export type {
+  CoopPingData,
+  CoopPlayerProfile,
+  CoopRole,
+  CoopStatus,
+  CoopTransportKind,
+  RemotePartnerState,
+};
 
 export function yawToCardinal(yaw: number): 'UP' | 'DOWN' | 'LEFT' | 'RIGHT' {
   const a = Math.atan2(Math.sin(yaw), Math.cos(yaw));
@@ -483,6 +509,22 @@ export interface GameState {
   exitWardrobe: () => void;
   retryAfterDeath: () => void;
 
+  // 2인 협동 멀티플레이어 (방번호 생성·입장·실시간 동기화·핑)
+  coopRole: CoopRole;
+  coopStatus: CoopStatus;
+  coopRoomCode: string | null;
+  coopTransportKind: CoopTransportKind;
+  coopError: string | null;
+  remotePartner: RemotePartnerState | null;
+  coopPings: CoopPingData[];
+  createCoopRoom: (profile: CoopPlayerProfile, requestedCode?: string) => string;
+  joinCoopRoom: (roomCode: string, profile: CoopPlayerProfile) => boolean;
+  leaveCoopRoom: () => void;
+  startCoopGameAsHost: (profile: CoopPlayerProfile) => Promise<void>;
+  syncCoopPlayerState: () => void;
+  broadcastCoopWorldSync: (reason?: string) => void;
+  sendCoopPing: (label?: string) => void;
+
   // 캐릭터 이동 & 상호작용 & 채굴 & 단조 강화
   movePlayer: (dx: number, dy: number, isSprinting?: boolean, dtSeconds?: number) => void;
   selectHotbarSlot: (index: number) => void;
@@ -661,6 +703,14 @@ export const useGameStore = create<GameState>((rawSet, get) => {
   isNearSafeLantern: false,
   monster: null,
   monsterDistanceMeters: 999,
+
+  coopRole: 'NONE',
+  coopStatus: 'IDLE',
+  coopRoomCode: null,
+  coopTransportKind: null,
+  coopError: null,
+  remotePartner: null,
+  coopPings: [],
 
   initNewGame: async (learnerName, gender, difficulty, outfit) => {
     const resolvedOutfit = resolveCharacterOutfit(outfit ?? get().selectedOutfit);
@@ -1827,6 +1877,48 @@ export const useGameStore = create<GameState>((rawSet, get) => {
 
     const diffCfg = getDifficultyConfig(session?.difficulty);
     const lanterns = collectSafeLanternPositions(roomLayout, litBrazierIds);
+
+    // 2인 협동 게스트는 호스트가 계산·동기화한 괴물 위치를 기준으로 안전지대·피격 판정만 수행
+    if (get().coopRole === 'GUEST' && get().coopStatus === 'CONNECTED') {
+      let nearLantern = false;
+      for (const l of lanterns) {
+        if (Math.hypot(playerPos.x - l.x, playerPos.y - l.y) <= l.radius) {
+          nearLantern = true;
+          break;
+        }
+      }
+      const mDist = monster ? Math.hypot(monster.x - playerPos.x, monster.y - playerPos.y) : 999;
+      if (nearLantern !== get().isNearSafeLantern || Math.abs(mDist - get().monsterDistanceMeters) > 0.25) {
+        set({ isNearSafeLantern: nearLantern, monsterDistanceMeters: mDist });
+      }
+      if (
+        diffCfg.hasMonster &&
+        monster &&
+        !hidingWardrobeId &&
+        !nearLantern &&
+        mDist <= 1.25 &&
+        Date.now() - lastDamagedAt > 1400
+      ) {
+        const nextHp = diffCfg.isOneHitKill ? 0 : Math.max(0, playerHp - 1);
+        if (!isMuted) soundService.playMonsterHit();
+        if (nextHp <= 0) {
+          set({
+            playerHp: 0,
+            isPlayerDead: true,
+            lastDamagedAt: Date.now(),
+            activeModal: 'GAME_OVER',
+            notificationMessage: '💀 글리치 괴물에게 당했습니다! 다시 도전하세요.',
+          });
+        } else {
+          set({
+            playerHp: nextHp,
+            lastDamagedAt: Date.now(),
+            notificationMessage: `⚠️ 글리치 괴물 피격! 남은 생명력: ${nextHp}/${get().maxPlayerHp}`,
+          });
+        }
+      }
+      return;
+    }
 
     // 안전 등불 근접 여부는 괴물이 없는 난이도에서도 등불 거점 확인용으로 갱신
     if (!diffCfg.hasMonster || !monster) {
@@ -4192,5 +4284,415 @@ export const useGameStore = create<GameState>((rawSet, get) => {
       }
       return { isMuted: nextMuted };
     }),
+
+  // ──────────────────────────────────────────────────────────────
+  // 2인 협동 멀티플레이어 (6자리 방번호 생성·입장·실시간 동기화·핑)
+  // ──────────────────────────────────────────────────────────────
+  createCoopRoom: (profile, requestedCode) => {
+    latestCoopProfile = profile;
+    const ensureBound = () => {
+      if (coopCallbacksBound) return;
+      coopCallbacksBound = true;
+      coopTransport.bindCallbacks({
+        onStatusChange: (status, info) => {
+          set({
+            coopStatus: status,
+            ...(info?.roomCode !== undefined ? { coopRoomCode: info.roomCode } : {}),
+            ...(info?.transportKind !== undefined ? { coopTransportKind: info.transportKind } : {}),
+            coopError: info?.error ?? null,
+          });
+        },
+        onPartnerDisconnected: (reason) => {
+          set({
+            remotePartner: null,
+            notificationMessage: `🔌 ${reason}`,
+          });
+        },
+        onPacket: (packet) => {
+          const st = get();
+          if (packet.type === 'JOIN_PROBE' || packet.type === 'HELLO') {
+            const p = packet.profile;
+            const prev = st.remotePartner;
+            set({
+              remotePartner: {
+                name: p.name,
+                gender: p.gender,
+                outfit: resolveCharacterOutfit(p.outfit),
+                x: prev?.x ?? 120,
+                y: prev?.y ?? 81.8,
+                yaw: prev?.yaw ?? -Math.PI / 2,
+                facing: prev?.facing ?? 'UP',
+                motionState: prev?.motionState ?? 'IDLE',
+                isCrouching: prev?.isCrouching ?? false,
+                jumpOffsetZ: prev?.jumpOffsetZ ?? 0,
+                hidingWardrobeId: prev?.hidingWardrobeId ?? null,
+                currentRoomName: prev?.currentRoomName ?? '황실 수장고 중앙 대광장',
+                hp: prev?.hp ?? 3,
+                maxHp: prev?.maxHp ?? 3,
+                isDead: prev?.isDead ?? false,
+                isHoldingLantern: prev?.isHoldingLantern ?? false,
+                lastPickaxeSwingAt: prev?.lastPickaxeSwingAt ?? 0,
+                lastSeenAt: Date.now(),
+              },
+              notificationMessage: `🤝 [${p.name}] 동료 탐험가가 방에 연결되었습니다!`,
+            });
+            // 방장이 이미 게임 중이면 뒤늦게 입장한 게스트에게 즉시 현재 게임 상태 전송
+            if (st.coopRole === 'HOST' && st.currentView === 'GAME' && st.session) {
+              const snap = buildCoopSnapshotFromState(get());
+              coopTransport.send({
+                type: 'START_GAME',
+                difficulty: normalizeDifficulty(st.session.difficulty),
+                worldSnapshot: snap,
+              });
+            }
+            return;
+          }
+
+          if (packet.type === 'START_GAME') {
+            if (st.coopRole === 'GUEST') {
+              const prof = latestCoopProfile ?? {
+                name: st.session?.learnerName ?? '동료 기록관',
+                gender: st.session?.characterGender ?? 'FEMALE',
+                outfit: st.selectedOutfit,
+                difficulty: packet.difficulty,
+              };
+              void st
+                .initNewGame(prof.name, prof.gender, packet.difficulty, prof.outfit)
+                .then(() => {
+                  if (packet.worldSnapshot) {
+                    applyCoopSnapshotToStore(packet.worldSnapshot, get, set);
+                  }
+                  set({
+                    notificationMessage: `🚀 방장이 2인 협동 탐험을 시작했습니다! (방번호 ${get().coopRoomCode ?? ''})`,
+                  });
+                });
+            }
+            return;
+          }
+
+          if (packet.type === 'PLAYER_STATE') {
+            set({
+              remotePartner: {
+                ...packet.state,
+                outfit: resolveCharacterOutfit(packet.state.outfit),
+                lastSeenAt: Date.now(),
+              },
+            });
+            return;
+          }
+
+          if (packet.type === 'WORLD_SYNC') {
+            applyCoopSnapshotToStore(packet.snapshot, get, set);
+            if (packet.reason && st.currentView === 'GAME') {
+              set({ notificationMessage: `🤝 [협동 동기화] ${packet.reason}` });
+            }
+            return;
+          }
+
+          if (packet.type === 'MONSTER_SYNC') {
+            if (st.coopRole === 'GUEST') {
+              const m = packet.monster;
+              const dist = m
+                ? Math.hypot(m.x - st.playerPos.x, m.y - st.playerPos.y)
+                : 999;
+              set({
+                monster: m ? { ...m } : null,
+                monsterDistanceMeters: dist,
+              });
+            }
+            return;
+          }
+
+          if (packet.type === 'PING') {
+            const now = Date.now();
+            const activePings = st.coopPings
+              .filter((p) => now - p.at < 7500)
+              .concat(packet.ping)
+              .slice(-6);
+            if (!st.isMuted) {
+              soundService.playRadarPulse();
+            }
+            set({
+              coopPings: activePings,
+              notificationMessage: `📍 [${packet.ping.senderName}] ${packet.ping.label} (${packet.ping.roomName})`,
+            });
+          }
+        },
+      });
+    };
+
+    ensureBound();
+    const code = coopTransport.createRoom(profile, requestedCode);
+    lastCoopWorldSigSent = '';
+    set({
+      coopRole: 'HOST',
+      coopRoomCode: code,
+      coopStatus: 'CREATING',
+      coopTransportKind: null,
+      coopError: null,
+      remotePartner: null,
+      coopPings: [],
+    });
+    return code;
+  },
+
+  joinCoopRoom: (roomCode, profile) => {
+    latestCoopProfile = profile;
+    // 콜백 바인딩 보장
+    if (!coopCallbacksBound) {
+      const tempCode = get().createCoopRoom(profile);
+      void tempCode;
+      coopTransport.disconnect(false);
+    }
+    const cleanCode = normalizeRoomCode(roomCode);
+    lastCoopWorldSigSent = '';
+    set({
+      coopRole: 'GUEST',
+      coopRoomCode: cleanCode || null,
+      coopStatus: 'CONNECTING',
+      coopTransportKind: null,
+      coopError: null,
+      remotePartner: null,
+      coopPings: [],
+    });
+    const ok = coopTransport.joinRoom(cleanCode, profile);
+    if (!ok) {
+      set({ coopRole: 'NONE' });
+    }
+    return ok;
+  },
+
+  leaveCoopRoom: () => {
+    const senderName = get().session?.learnerName ?? latestCoopProfile?.name ?? '동료';
+    coopTransport.disconnect(true, senderName);
+    lastCoopWorldSigSent = '';
+    set({
+      coopRole: 'NONE',
+      coopStatus: 'IDLE',
+      coopRoomCode: null,
+      coopTransportKind: null,
+      coopError: null,
+      remotePartner: null,
+      coopPings: [],
+    });
+  },
+
+  startCoopGameAsHost: async (profile) => {
+    latestCoopProfile = profile;
+    await get().initNewGame(profile.name, profile.gender, profile.difficulty, profile.outfit);
+    const snap = buildCoopSnapshotFromState(get());
+    lastCoopWorldSigSent = computeCoopWorldSignature(snap);
+    coopTransport.send({
+      type: 'START_GAME',
+      difficulty: profile.difficulty,
+      worldSnapshot: snap,
+    });
+    set({
+      notificationMessage: `🚀 2인 협동 탐험 시작! (방번호 ${get().coopRoomCode ?? ''}) — [P] 키로 동료에게 위치 핑을 보낼 수 있습니다.`,
+    });
+  },
+
+  syncCoopPlayerState: () => {
+    const st = get();
+    if (st.coopStatus !== 'CONNECTED' || st.currentView !== 'GAME' || !st.session) return;
+    const now = Date.now();
+
+    // 1. 플레이어 위치·모션·복장 15Hz 전송
+    if (now - lastCoopStateSentAt >= 65) {
+      lastCoopStateSentAt = now;
+      coopTransport.send({
+        type: 'PLAYER_STATE',
+        state: {
+          name: st.session.learnerName,
+          gender: st.session.characterGender,
+          outfit: st.session.outfit ?? st.selectedOutfit,
+          x: st.playerPos.x,
+          y: st.playerPos.y,
+          yaw: st.playerYaw,
+          facing: st.playerFacing,
+          motionState: st.motionState,
+          isCrouching: st.isCrouching,
+          jumpOffsetZ: st.jumpOffsetZ,
+          hidingWardrobeId: st.hidingWardrobeId,
+          currentRoomName: st.currentRoomName,
+          hp: st.playerHp,
+          maxHp: st.maxPlayerHp,
+          isDead: st.isPlayerDead,
+          isHoldingLantern: st.selectedHotbarIndex === 1,
+          lastPickaxeSwingAt: st.lastPickaxeSwingAt,
+        },
+      });
+    }
+
+    // 2. 호스트가 글리치 괴물 상태를 10Hz로 권위 동기화
+    if (st.coopRole === 'HOST' && now - lastCoopMonsterSentAt >= 100) {
+      lastCoopMonsterSentAt = now;
+      coopTransport.send({
+        type: 'MONSTER_SYNC',
+        monster: st.monster,
+      });
+    }
+
+    // 3. 월드 상태(채굴·유물·인벤토리·제단·봉화·잠금문·광석결정) 변경 자동 감지 동기화
+    if (!applyingRemoteCoopWorld && now - lastCoopWorldCheckAt >= 320) {
+      lastCoopWorldCheckAt = now;
+      const snap = buildCoopSnapshotFromState(st);
+      const sig = computeCoopWorldSignature(snap);
+      if (sig !== lastCoopWorldSigSent) {
+        lastCoopWorldSigSent = sig;
+        coopTransport.send({
+          type: 'WORLD_SYNC',
+          snapshot: snap,
+        });
+      }
+    }
+
+    // 만료된 핑 정리
+    if (st.coopPings.length > 0 && st.coopPings.some((p) => now - p.at >= 7500)) {
+      set({ coopPings: st.coopPings.filter((p) => now - p.at < 7500) });
+    }
+  },
+
+  broadcastCoopWorldSync: (reason) => {
+    const st = get();
+    if (st.coopStatus !== 'CONNECTED' || applyingRemoteCoopWorld) return;
+    const snap = buildCoopSnapshotFromState(st);
+    lastCoopWorldSigSent = computeCoopWorldSignature(snap);
+    coopTransport.send({
+      type: 'WORLD_SYNC',
+      snapshot: snap,
+      reason,
+    });
+  },
+
+  sendCoopPing: (label = '여기로 모여주세요!') => {
+    const st = get();
+    if (st.coopStatus !== 'CONNECTED' || !st.session) {
+      set({ notificationMessage: '🤝 2인 협동 모드 연결 시 동료에게 위치 핑을 보낼 수 있습니다.' });
+      return;
+    }
+    const ping: CoopPingData = {
+      id: Date.now(),
+      senderName: st.session.learnerName,
+      label,
+      x: st.playerPos.x,
+      y: st.playerPos.y,
+      roomName: st.currentRoomName,
+      at: Date.now(),
+    };
+    coopTransport.send({ type: 'PING', ping });
+    if (!st.isMuted) {
+      soundService.playRadarPulse();
+    }
+    set({
+      coopPings: st.coopPings.filter((p) => Date.now() - p.at < 7500).concat(ping).slice(-6),
+      notificationMessage: `📍 동료에게 위치 핑을 보냈습니다! (${st.currentRoomName})`,
+    });
+  },
   };
 });
+
+function buildCoopSnapshotFromState(st: GameState): CoopWorldSnapshot {
+  const collectedObjectIds: string[] = [];
+  const blockHpByObjectId: Record<string, number> = {};
+  if (st.roomLayout) {
+    for (const obj of st.roomLayout.placedObjects) {
+      if (obj.isCollected) collectedObjectIds.push(obj.id);
+      if (obj.blockEncased) {
+        blockHpByObjectId[obj.id] = obj.blockEncased.hp;
+      }
+    }
+  }
+  return {
+    collectedObjectIds,
+    blockHpByObjectId,
+    litBrazierIds: [...st.litBrazierIds],
+    isExitRoomUnlocked: st.isExitRoomUnlocked,
+    isSecretRoom26Unlocked: st.isSecretRoom26Unlocked,
+    isRecipeDiscovered: Boolean(st.activeRecipe?.isRecipeDiscovered),
+    inventory: st.session ? st.session.inventory.map((i) => ({ ...i })) : [],
+    altarSlotObjectIds: st.altarSlots.map((slot) => (slot ? slot.objectId : null)),
+    oreShards: st.oreShards,
+    stageCleared: st.currentView === 'ENDING' || st.currentView === 'STAGE_CLEAR',
+  };
+}
+
+function computeCoopWorldSignature(snap: CoopWorldSnapshot): string {
+  const hpSum = Object.values(snap.blockHpByObjectId).reduce((acc, v) => acc + v, 0);
+  return [
+    snap.collectedObjectIds.length,
+    hpSum,
+    snap.litBrazierIds.length,
+    snap.isExitRoomUnlocked ? 1 : 0,
+    snap.isSecretRoom26Unlocked ? 1 : 0,
+    snap.isRecipeDiscovered ? 1 : 0,
+    snap.inventory.map((i) => i.itemId).sort().join(','),
+    snap.altarSlotObjectIds.map((id) => id ?? '_').join(','),
+    snap.oreShards,
+    snap.stageCleared ? 1 : 0,
+  ].join('|');
+}
+
+function applyCoopSnapshotToStore(
+  snapshot: CoopWorldSnapshot,
+  get: () => GameState,
+  set: (partial: Partial<GameState>) => void
+): void {
+  const st = get();
+  if (!st.roomLayout || !st.session) return;
+
+  applyingRemoteCoopWorld = true;
+  try {
+    const collectedSet = new Set(snapshot.collectedObjectIds);
+    for (const obj of st.roomLayout.placedObjects) {
+      if (collectedSet.has(obj.id)) {
+        obj.isCollected = true;
+      }
+      if (obj.blockEncased && snapshot.blockHpByObjectId[obj.id] !== undefined) {
+        obj.blockEncased.hp = Math.min(obj.blockEncased.hp, snapshot.blockHpByObjectId[obj.id]);
+      }
+    }
+
+    const mergedBraziers = Array.from(new Set([...st.litBrazierIds, ...snapshot.litBrazierIds]));
+    const updatedSession = cloneSession(st.session);
+    const existingItemIds = new Set(updatedSession.inventory.map((i) => i.itemId));
+    for (const remoteItem of snapshot.inventory) {
+      if (!existingItemIds.has(remoteItem.itemId)) {
+        updatedSession.inventory.push({ ...remoteItem });
+        existingItemIds.add(remoteItem.itemId);
+      }
+    }
+
+    const nextAltarSlots = st.altarSlots.map((cur, idx) => {
+      const remoteObjId = snapshot.altarSlotObjectIds[idx];
+      if (remoteObjId) {
+        return getObjectById(remoteObjId) ?? cur;
+      }
+      return cur;
+    });
+
+    const nextRecipe =
+      st.activeRecipe && snapshot.isRecipeDiscovered && !st.activeRecipe.isRecipeDiscovered
+        ? { ...st.activeRecipe, isRecipeDiscovered: true }
+        : st.activeRecipe;
+
+    const patch: Partial<GameState> = {
+      session: updatedSession,
+      litBrazierIds: mergedBraziers,
+      isExitRoomUnlocked: st.isExitRoomUnlocked || snapshot.isExitRoomUnlocked,
+      isSecretRoom26Unlocked: st.isSecretRoom26Unlocked || snapshot.isSecretRoom26Unlocked,
+      activeRecipe: nextRecipe,
+      altarSlots: nextAltarSlots,
+      oreShards: Math.max(st.oreShards, snapshot.oreShards),
+    };
+
+    if (snapshot.stageCleared && st.currentView === 'GAME') {
+      patch.currentView = 'ENDING';
+    }
+
+    set(patch);
+    lastCoopWorldSigSent = computeCoopWorldSignature(buildCoopSnapshotFromState(get()));
+  } finally {
+    applyingRemoteCoopWorld = false;
+  }
+}

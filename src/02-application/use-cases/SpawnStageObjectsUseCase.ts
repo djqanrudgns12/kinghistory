@@ -247,6 +247,7 @@ export interface PlacedRoomObject {
 }
 
 export interface RoomLayout {
+  layoutSeed: number;
   mapWidthMeters: number;
   mapHeightMeters: number;
   playerSpawn: Coordinate2D;
@@ -411,13 +412,193 @@ function makeFurniture(
   };
 }
 
-function shuffleArray<T>(arr: T[]): T[] {
+export function generateRandomLayoutSeed(previousSeed?: number | null): number {
+  let next = ((Date.now() & 0xffffffff) ^ Math.floor(Math.random() * 0x100000000)) >>> 0;
+  if (next === 0) next = 0x9e3779b9;
+  if (previousSeed !== undefined && previousSeed !== null && next === (previousSeed >>> 0)) {
+    next = ((next + 0x9e3779b9) >>> 0) || 1;
+  }
+  return next;
+}
+
+function createSeededRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffleArray<T>(arr: T[], rng: () => number = Math.random): T[] {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rng() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
+}
+
+interface DynamicRoomSlot {
+  slotId: string;
+  row: 0 | 1 | 2;
+  col: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  alignX: 'LEFT' | 'CENTER' | 'RIGHT';
+  alignY: 'TOP' | 'CENTER' | 'BOTTOM';
+  openSides: DoorSide[];
+  mainCorridorSide: 'NORTH' | 'SOUTH';
+  regionLabel: string;
+}
+
+// 중앙 대광장(GRAND_LOBBY: x 98..144, y 58..104)과 동남 축구 피치(x 213..236, y 100.2..110.8)를 제외한
+// 15개 완전 독립 대형 슬롯 — 15개 모든 방이 게임 시작마다 무작위로 자리를 바꿈!
+const DYNAMIC_ROOM_SLOTS: DynamicRoomSlot[] = [
+  // 1행 (북측, y=3..49, 남쪽 북측 대통로 y=49..58)
+  { slotId: 'S01', row: 0, col: 0, x: 3, y: 3, w: 38, h: 46, alignX: 'LEFT', alignY: 'TOP', openSides: ['SOUTH', 'EAST'], mainCorridorSide: 'SOUTH', regionLabel: '북서 외곽' },
+  { slotId: 'S02', row: 0, col: 1, x: 50, y: 3, w: 39, h: 46, alignX: 'CENTER', alignY: 'TOP', openSides: ['WEST', 'SOUTH', 'EAST'], mainCorridorSide: 'SOUTH', regionLabel: '북서 내곽' },
+  { slotId: 'S03', row: 0, col: 2, x: 98, y: 3, w: 46, h: 46, alignX: 'CENTER', alignY: 'TOP', openSides: ['WEST', 'SOUTH', 'EAST'], mainCorridorSide: 'SOUTH', regionLabel: '북중앙' },
+  { slotId: 'S04', row: 0, col: 3, x: 152, y: 3, w: 40, h: 46, alignX: 'CENTER', alignY: 'TOP', openSides: ['WEST', 'SOUTH', 'EAST'], mainCorridorSide: 'SOUTH', regionLabel: '북동 내곽' },
+  { slotId: 'S05', row: 0, col: 4, x: 200, y: 3, w: 37, h: 46, alignX: 'RIGHT', alignY: 'TOP', openSides: ['WEST', 'SOUTH'], mainCorridorSide: 'SOUTH', regionLabel: '북동 외곽' },
+
+  // 2행 (중앙 좌우, y=58..104, S09는 축구장 여백을 위해 y=58..99)
+  { slotId: 'S06', row: 1, col: 0, x: 3, y: 58, w: 38, h: 46, alignX: 'LEFT', alignY: 'CENTER', openSides: ['NORTH', 'EAST', 'SOUTH'], mainCorridorSide: 'NORTH', regionLabel: '서측 외곽' },
+  { slotId: 'S07', row: 1, col: 1, x: 50, y: 58, w: 39, h: 46, alignX: 'CENTER', alignY: 'CENTER', openSides: ['NORTH', 'WEST', 'EAST', 'SOUTH'], mainCorridorSide: 'NORTH', regionLabel: '서측 내곽' },
+  { slotId: 'S08', row: 1, col: 3, x: 152, y: 58, w: 40, h: 46, alignX: 'CENTER', alignY: 'CENTER', openSides: ['NORTH', 'WEST', 'EAST', 'SOUTH'], mainCorridorSide: 'NORTH', regionLabel: '동측 내곽' },
+  { slotId: 'S09', row: 1, col: 4, x: 200, y: 58, w: 37, h: 41, alignX: 'RIGHT', alignY: 'TOP', openSides: ['NORTH', 'WEST', 'SOUTH'], mainCorridorSide: 'NORTH', regionLabel: '동측 외곽' },
+
+  // 3행 (남측, y=113..167, 북쪽 남측 대통로 y=104..113) — 6개 슬롯으로 총 15개 방 전원 수용!
+  { slotId: 'S10', row: 2, col: 0, x: 3, y: 113, w: 34, h: 54, alignX: 'LEFT', alignY: 'BOTTOM', openSides: ['NORTH', 'EAST'], mainCorridorSide: 'NORTH', regionLabel: '남서 외곽' },
+  { slotId: 'S11', row: 2, col: 1, x: 43, y: 113, w: 34, h: 54, alignX: 'CENTER', alignY: 'BOTTOM', openSides: ['NORTH', 'WEST', 'EAST'], mainCorridorSide: 'NORTH', regionLabel: '남서 중곽' },
+  { slotId: 'S12', row: 2, col: 2, x: 83, y: 113, w: 34, h: 54, alignX: 'CENTER', alignY: 'BOTTOM', openSides: ['NORTH', 'WEST', 'EAST'], mainCorridorSide: 'NORTH', regionLabel: '남중앙 서편' },
+  { slotId: 'S13', row: 2, col: 3, x: 123, y: 113, w: 34, h: 54, alignX: 'CENTER', alignY: 'BOTTOM', openSides: ['NORTH', 'WEST', 'EAST'], mainCorridorSide: 'NORTH', regionLabel: '남중앙 동편' },
+  { slotId: 'S14', row: 2, col: 4, x: 163, y: 113, w: 34, h: 54, alignX: 'CENTER', alignY: 'BOTTOM', openSides: ['NORTH', 'WEST', 'EAST'], mainCorridorSide: 'NORTH', regionLabel: '남동 중곽' },
+  { slotId: 'S15', row: 2, col: 5, x: 203, y: 113, w: 34, h: 54, alignX: 'RIGHT', alignY: 'BOTTOM', openSides: ['NORTH', 'WEST'], mainCorridorSide: 'NORTH', regionLabel: '남동 외곽' },
+];
+
+function computeRoomRectInSlot(
+  slot: DynamicRoomSlot,
+  preferredW: number,
+  preferredH: number
+): { x: number; y: number; w: number; h: number } {
+  const w = Math.min(preferredW, slot.w);
+  const h = Math.min(preferredH, slot.h);
+
+  let x = slot.x + (slot.w - w) / 2;
+  if (slot.alignX === 'LEFT') x = slot.x;
+  else if (slot.alignX === 'RIGHT') x = slot.x + slot.w - w;
+
+  let y = slot.y + (slot.h - h) / 2;
+  if (slot.alignY === 'TOP') y = slot.y;
+  else if (slot.alignY === 'BOTTOM') y = slot.y + slot.h - h;
+
+  return {
+    x: Math.round(x * 10) / 10,
+    y: Math.round(y * 10) / 10,
+    w: Math.round(w * 10) / 10,
+    h: Math.round(h * 10) / 10,
+  };
+}
+
+function buildDoorsForSlot(
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number,
+  sides: DoorSide[],
+  options?: {
+    mainWidth?: number;
+    mainSide?: DoorSide;
+    addSideCrouchDoors?: boolean;
+  }
+): SchoolDoorway[] {
+  const doors: SchoolDoorway[] = [];
+  const cx = Math.round((rx + rw / 2) * 10) / 10;
+  const cy = Math.round((ry + rh / 2) * 10) / 10;
+
+  for (const side of sides) {
+    const dw = side === options?.mainSide && options.mainWidth ? options.mainWidth : 4.4;
+    if (side === 'NORTH') {
+      doors.push({
+        x: Math.round((cx - dw / 2) * 10) / 10,
+        y: Math.round((ry - 0.6) * 10) / 10,
+        w: dw,
+        h: 1.2,
+        side: 'NORTH',
+      });
+    } else if (side === 'SOUTH') {
+      doors.push({
+        x: Math.round((cx - dw / 2) * 10) / 10,
+        y: Math.round((ry + rh - 0.6) * 10) / 10,
+        w: dw,
+        h: 1.2,
+        side: 'SOUTH',
+      });
+    } else if (side === 'WEST') {
+      doors.push({
+        x: Math.round((rx - 0.6) * 10) / 10,
+        y: Math.round((cy - dw / 2) * 10) / 10,
+        w: 1.2,
+        h: dw,
+        side: 'WEST',
+      });
+      if (options?.addSideCrouchDoors && rh >= 40) {
+        doors.push({
+          x: Math.round((rx - 0.6) * 10) / 10,
+          y: Math.round((cy + 7.5) * 10) / 10,
+          w: 1.2,
+          h: 2.8,
+          side: 'WEST',
+          crouchOnly: true,
+        });
+      }
+    } else if (side === 'EAST') {
+      doors.push({
+        x: Math.round((rx + rw - 0.6) * 10) / 10,
+        y: Math.round((cy - dw / 2) * 10) / 10,
+        w: 1.2,
+        h: dw,
+        side: 'EAST',
+      });
+      if (options?.addSideCrouchDoors && rh >= 40) {
+        doors.push({
+          x: Math.round((rx + rw - 0.6) * 10) / 10,
+          y: Math.round((cy + 7.5) * 10) / 10,
+          w: 1.2,
+          h: 2.8,
+          side: 'EAST',
+          crouchOnly: true,
+        });
+      }
+    }
+  }
+
+  return doors;
+}
+
+function shuffleSlotsWithDerangement(
+  slots: DynamicRoomSlot[],
+  rng: () => number
+): DynamicRoomSlot[] {
+  let best = shuffleArray(slots, rng);
+  let bestFixed = best.reduce((acc, s, idx) => acc + (s.slotId === slots[idx].slotId ? 1 : 0), 0);
+
+  for (let attempt = 0; attempt < 12 && bestFixed > 0; attempt++) {
+    const candidate = shuffleArray(slots, rng);
+    const fixed = candidate.reduce(
+      (acc, s, idx) => acc + (s.slotId === slots[idx].slotId ? 1 : 0),
+      0
+    );
+    if (fixed < bestFixed) {
+      best = candidate;
+      bestFixed = fixed;
+    }
+  }
+  return best;
 }
 
 function buildRoomPerimeterWalls(r: SchoolRoom, mapW: number, mapH: number): WallSegment[] {
@@ -901,6 +1082,7 @@ export class SpawnStageObjectsUseCase {
     craftedToolName?: string;
     minDistanceMeters?: number;
     difficulty?: GameDifficulty;
+    layoutSeed?: number;
   }): RoomLayout {
     const {
       stageId,
@@ -911,12 +1093,43 @@ export class SpawnStageObjectsUseCase {
       difficulty = 'NORMAL',
     } = params;
 
+    const layoutSeed =
+      params.layoutSeed !== undefined ? params.layoutSeed >>> 0 : generateRandomLayoutSeed();
+    const rng = createSeededRng(layoutSeed);
+
     // 초대형 통합 대미궁 규격 (240m x 170m = 40,800㎡)
     const mapWidthMeters = 240;
     const mapHeightMeters = 170;
 
-    // 1. 10대 시대 전시관 블루프린트 정의 — 14개 모든 방이 각기 다른 가로(w)·세로(h)·면적(㎡)을 가짐!
-    const eraBlueprints: EraHallBlueprint[] = [
+    // 0. 게임 시작마다 15개 모든 방(10대 시대관 + 대제단 + 공작소 + 도서관 + 출구실 + 26번 비밀의 방)의 위치를 완전 무작위로 재배치!
+    const shuffledSlots = shuffleSlotsWithDerangement(DYNAMIC_ROOM_SLOTS, rng);
+    const eraSlots: DynamicRoomSlot[] = [
+      shuffledSlots[0],
+      shuffledSlots[1],
+      shuffledSlots[3],
+      shuffledSlots[4],
+      shuffledSlots[5],
+      shuffledSlots[8],
+      shuffledSlots[9],
+      shuffledSlots[10],
+      shuffledSlots[13],
+      shuffledSlots[14],
+    ];
+    const altarSlot = shuffledSlots[2];
+    const workshopSlot = shuffledSlots[6];
+    const librarySlot = shuffledSlots[7];
+    const exitSlot = shuffledSlots[11];
+    const secret26Slot = shuffledSlots[12];
+
+    const slotById = new Map<string, { slot: DynamicRoomSlot; room: SchoolRoom }>();
+
+    // 1. 10대 시대 전시관 블루프린트 정의 — 매 게임마다 무작위 슬롯에 고유 크기·문 방향으로 동적 배치!
+    const eraSpecs: Array<
+      Omit<EraHallBlueprint, 'x' | 'y' | 'w' | 'h' | 'doors'> & {
+        preferredW: number;
+        preferredH: number;
+      }
+    > = [
       {
         id: 'ROOM_ERA_01',
         roomNumber: 1,
@@ -926,14 +1139,8 @@ export class SpawnStageObjectsUseCase {
         eraThemeLabel: '석기시대',
         boardHint:
           '구석기(주먹도끼·슴베찌르개·동굴벽화)와 신석기(빗살무늬 토기·간석기·가락바퀴) 진품 사료를 찾아 통합 제단 I번 좌대에 봉안하라. 청동기·철기 이후 유물은 다른 시대 사료다.',
-        x: 3,
-        y: 3,
-        w: 33, // 33m x 41m = 1,353㎡
-        h: 41,
-        doors: [
-          { x: 17.3, y: 43.4, w: 4.4, h: 1.2, side: 'SOUTH' },
-          { x: 35.4, y: 21.3, w: 1.2, h: 4.4, side: 'EAST' },
-        ],
+        preferredW: 33,
+        preferredH: 41,
         roomType: 'CLASSROOM_1',
         bgTileColor: '#161922',
         borderColor: '#5B6E88',
@@ -949,15 +1156,8 @@ export class SpawnStageObjectsUseCase {
         eraThemeLabel: '고조선',
         boardHint:
           '단군왕검의 건국, 비파형 동검, 탁자식 고인돌, 반달돌칼, 팔조법 등 고조선·청동기 진품 사료를 찾아 통합 제단 II번 좌대에 봉안하라.',
-        x: 51,
-        y: 3,
-        w: 37, // 37m x 43m = 1,591㎡
-        h: 43,
-        doors: [
-          { x: 50.4, y: 22.3, w: 1.2, h: 4.4, side: 'WEST' },
-          { x: 67.3, y: 45.4, w: 4.4, h: 1.2, side: 'SOUTH' },
-          { x: 87.4, y: 22.3, w: 1.2, h: 4.4, side: 'EAST' },
-        ],
+        preferredW: 37,
+        preferredH: 43,
         roomType: 'SECRET_VAULT',
         bgTileColor: '#1E1A14',
         borderColor: '#9E7F47',
@@ -973,15 +1173,8 @@ export class SpawnStageObjectsUseCase {
         eraThemeLabel: '삼국·가야',
         boardHint:
           '광개토대왕릉비, 백제 금동대향로, 무령왕릉, 신라 천마총 금관, 가야 철제 갑옷 등 삼국·가야 진품 사료를 찾아 통합 제단 III번 좌대에 봉안하라.',
-        x: 152,
-        y: 3,
-        w: 43, // 43m x 45m = 1,935㎡
-        h: 45,
-        doors: [
-          { x: 151.4, y: 23.3, w: 1.2, h: 4.4, side: 'WEST' },
-          { x: 171.3, y: 47.4, w: 4.4, h: 1.2, side: 'SOUTH' },
-          { x: 194.4, y: 23.3, w: 1.2, h: 4.4, side: 'EAST' },
-        ],
+        preferredW: 40,
+        preferredH: 45,
         roomType: 'ART_ROOM',
         bgTileColor: '#211A15',
         borderColor: '#C49A45',
@@ -997,14 +1190,8 @@ export class SpawnStageObjectsUseCase {
         eraThemeLabel: '후삼국시대',
         boardHint:
           '견훤의 후백제, 궁예의 태봉(마진), 왕건의 고려 건국과 공산·고창·일리천 전투 등 후삼국 통일기 사료를 찾아 통합 제단 IV번 좌대에 봉안하라.',
-        x: 206,
-        y: 3,
-        w: 31, // 31m x 38m = 1,178㎡
-        h: 38,
-        doors: [
-          { x: 205.4, y: 19.8, w: 1.2, h: 4.4, side: 'WEST' },
-          { x: 219.3, y: 40.4, w: 4.4, h: 1.2, side: 'SOUTH' },
-        ],
+        preferredW: 32,
+        preferredH: 39,
         roomType: 'FACULTY_OFFICE',
         bgTileColor: '#201618',
         borderColor: '#A85E4C',
@@ -1020,15 +1207,8 @@ export class SpawnStageObjectsUseCase {
         eraThemeLabel: '고려시대',
         boardHint:
           '팔만대장경판, 상감청자, 직지심체요절, 강감찬의 귀주대첩, 벽란도 무역 등 고려시대 진품 사료를 찾아 통합 제단 V번 좌대에 봉안하라.',
-        x: 3,
-        y: 59,
-        w: 36, // 36m x 42m = 1,512㎡
-        h: 42,
-        doors: [
-          { x: 18.8, y: 58.4, w: 4.4, h: 1.2, side: 'NORTH' },
-          { x: 38.4, y: 77.8, w: 1.2, h: 4.4, side: 'EAST' },
-          { x: 18.8, y: 100.4, w: 4.4, h: 1.2, side: 'SOUTH' },
-        ],
+        preferredW: 36,
+        preferredH: 42,
         roomType: 'MUSIC_ROOM',
         bgTileColor: '#15211E',
         borderColor: '#4E9484',
@@ -1044,15 +1224,8 @@ export class SpawnStageObjectsUseCase {
         eraThemeLabel: '조선시대',
         boardHint:
           '세종대왕의 훈민정음, 장영실의 자격루·측우기, 이순신의 거북선, 정약용의 거중기·목민심서 등 조선 진품 사료를 찾아 통합 제단 VI번 좌대에 봉안하라.',
-        x: 205,
-        y: 60,
-        w: 32, // 32m x 39m = 1,248㎡
-        h: 39,
-        doors: [
-          { x: 218.8, y: 59.4, w: 4.4, h: 1.2, side: 'NORTH' },
-          { x: 204.4, y: 77.3, w: 1.2, h: 4.4, side: 'WEST' },
-          { x: 218.8, y: 98.4, w: 4.4, h: 1.2, side: 'SOUTH' },
-        ],
+        preferredW: 33,
+        preferredH: 40,
         roomType: 'CLASSROOM_2',
         bgTileColor: '#161B26',
         borderColor: '#5B76B3',
@@ -1068,14 +1241,8 @@ export class SpawnStageObjectsUseCase {
         eraThemeLabel: '대한제국',
         boardHint:
           '환구단과 대한국새, 광무개혁, 독립문, 헤이그 특사 등 자주독립 근대 국가를 지향한 대한제국 진품 사료를 찾아 통합 제단 VII번 좌대에 봉안하라.',
-        x: 3,
-        y: 117,
-        w: 40, // 40m x 50m = 2,000㎡
-        h: 50,
-        doors: [
-          { x: 20.8, y: 116.4, w: 4.4, h: 1.2, side: 'NORTH' },
-          { x: 42.4, y: 139.8, w: 1.2, h: 4.4, side: 'EAST' },
-        ],
+        preferredW: 38,
+        preferredH: 49,
         roomType: 'FACULTY_OFFICE',
         bgTileColor: '#1C1725',
         borderColor: '#8665A6',
@@ -1091,15 +1258,8 @@ export class SpawnStageObjectsUseCase {
         eraThemeLabel: '일제강점기',
         boardHint:
           '3·1 기미독립선언서, 대한민국 임시정부, 안중근·유관순·윤봉길·김구·청산리 대첩 등 항일 독립운동 진품 사료를 찾아 통합 제단 VIII번 좌대에 봉안하라.',
-        x: 53,
-        y: 119,
-        w: 35, // 35m x 48m = 1,680㎡
-        h: 48,
-        doors: [
-          { x: 68.3, y: 118.4, w: 4.4, h: 1.2, side: 'NORTH' },
-          { x: 52.4, y: 140.8, w: 1.2, h: 4.4, side: 'WEST' },
-          { x: 87.4, y: 140.8, w: 1.2, h: 4.4, side: 'EAST' },
-        ],
+        preferredW: 35,
+        preferredH: 47,
         roomType: 'INFIRMARY',
         bgTileColor: '#211517',
         borderColor: '#B85550',
@@ -1115,15 +1275,8 @@ export class SpawnStageObjectsUseCase {
         eraThemeLabel: '만고의 위인',
         boardHint:
           '단군왕검·을지문덕·김유신·왕건·서희·세종대왕·이순신·정약용·안중근·김구 등 역사를 수호한 진정한 위인을 감정하여 제단 IX번 좌대에 봉안하라. 매국노·폭군 함정에 주의하라!',
-        x: 154,
-        y: 115,
-        w: 38, // 38m x 52m = 1,976㎡
-        h: 52,
-        doors: [
-          { x: 170.8, y: 114.4, w: 4.4, h: 1.2, side: 'NORTH' },
-          { x: 153.4, y: 138.8, w: 1.2, h: 4.4, side: 'WEST' },
-          { x: 191.4, y: 138.8, w: 1.2, h: 4.4, side: 'EAST' },
-        ],
+        preferredW: 38,
+        preferredH: 50,
         roomType: 'CLASSROOM_2',
         bgTileColor: '#181928',
         borderColor: '#7A8CE0',
@@ -1139,14 +1292,8 @@ export class SpawnStageObjectsUseCase {
         eraThemeLabel: '황실 국보',
         boardHint:
           '아슐리안 주먹도끼부터 금동대향로·천마총 금관·상감청자·팔만대장경·훈민정음 해례본·기미독립선언서까지 진품 국보 유물을 감정해 제단 X번 좌대에 봉안하라. 위조·모조품 함정을 피하라!',
-        x: 203,
-        y: 112,
-        w: 34, // 34m x 55m = 1,870㎡
-        h: 55,
-        doors: [
-          { x: 217.8, y: 111.4, w: 4.4, h: 1.2, side: 'NORTH' },
-          { x: 202.4, y: 137.3, w: 1.2, h: 4.4, side: 'WEST' },
-        ],
+        preferredW: 34,
+        preferredH: 52,
         roomType: 'SECRET_VAULT',
         bgTileColor: '#231C14',
         borderColor: '#D4AF37',
@@ -1155,26 +1302,48 @@ export class SpawnStageObjectsUseCase {
       },
     ];
 
-    const builtEraHalls = eraBlueprints.map((bp) => createEraHallRoom(bp));
+    const eraBlueprints: EraHallBlueprint[] = eraSpecs.map((spec, idx) => {
+      const slot = eraSlots[idx];
+      const rect = computeRoomRectInSlot(slot, spec.preferredW, spec.preferredH);
+      const doors = buildDoorsForSlot(rect.x, rect.y, rect.w, rect.h, slot.openSides, {
+        mainSide: slot.mainCorridorSide,
+      });
+      return {
+        ...spec,
+        x: rect.x,
+        y: rect.y,
+        w: rect.w,
+        h: rect.h,
+        doors,
+      };
+    });
 
-    // 2. 4대 중앙 코어 성소 밀실 정의 (대제단홀 · 과학공작소 · 심층도서관 · 열쇠 잠금 봉인출구실)
+    const builtEraHalls = eraBlueprints.map((bp) => createEraHallRoom(bp));
+    builtEraHalls.forEach((eh, idx) => {
+      slotById.set(eraSlots[idx].slotId, { slot: eraSlots[idx], room: eh.room });
+    });
+
+    // 2. 4대 중앙 코어 성소 + 26번 비밀의 방 — 모두 매 게임마다 무작위 슬롯에 동적 배치!
+    const altarRect = computeRoomRectInSlot(altarSlot, 44, 46);
+    const altarDoors = buildDoorsForSlot(
+      altarRect.x,
+      altarRect.y,
+      altarRect.w,
+      altarRect.h,
+      altarSlot.openSides,
+      { mainSide: altarSlot.mainCorridorSide, mainWidth: 5.0, addSideCrouchDoors: true }
+    );
     const coreAltarRoom: SchoolRoom = {
       id: 'ROOM_CORE_ALTAR',
       roomNumber: 3,
       name: '제03관 · 중앙 성소 10시대 통합 대제단홀',
       shortLabel: '③ 통합 대제단홀',
-      x: 98,
-      y: 3,
-      w: 46, // 46m x 47m = 2,162㎡ (최대 성소)
-      h: 47,
-      door: { x: 118.5, y: 49.4, w: 5.0, h: 1.2, side: 'SOUTH' },
-      doors: [
-        { x: 97.4, y: 24.3, w: 1.2, h: 4.4, side: 'WEST' },
-        { x: 97.4, y: 33.5, w: 1.2, h: 2.8, side: 'WEST', crouchOnly: true },
-        { x: 118.5, y: 49.4, w: 5.0, h: 1.2, side: 'SOUTH' },
-        { x: 143.4, y: 24.3, w: 1.2, h: 4.4, side: 'EAST' },
-        { x: 143.4, y: 33.5, w: 1.2, h: 2.8, side: 'EAST', crouchOnly: true },
-      ],
+      x: altarRect.x,
+      y: altarRect.y,
+      w: altarRect.w,
+      h: altarRect.h,
+      door: altarDoors.find((d) => d.side === altarSlot.mainCorridorSide) ?? altarDoors[0],
+      doors: altarDoors,
       roomType: 'ALTAR_HALL',
       bgTileColor: '#221C15',
       borderColor: '#C8A86B',
@@ -1185,8 +1354,8 @@ export class SpawnStageObjectsUseCase {
           name: '황실 의궤 성궤 (서편)',
           roomId: 'ROOM_CORE_ALTAR',
           roomName: '제03관 · 중앙 성소 10시대 통합 대제단홀',
-          x: 102.5,
-          y: 8.5,
+          x: Math.round((altarRect.x + 3.5) * 10) / 10,
+          y: Math.round((altarRect.y + 5.5) * 10) / 10,
           w: 3.4,
           h: 2.2,
           icon: '◆',
@@ -1200,8 +1369,8 @@ export class SpawnStageObjectsUseCase {
           name: '황실 어보 성궤 (동편)',
           roomId: 'ROOM_CORE_ALTAR',
           roomName: '제03관 · 중앙 성소 10시대 통합 대제단홀',
-          x: 136.1,
-          y: 8.5,
+          x: Math.round((altarRect.x + altarRect.w - 6.9) * 10) / 10,
+          y: Math.round((altarRect.y + 5.5) * 10) / 10,
           w: 3.4,
           h: 2.2,
           icon: '◆',
@@ -1215,8 +1384,8 @@ export class SpawnStageObjectsUseCase {
           name: '종묘 제례 비단 수장장',
           roomId: 'ROOM_CORE_ALTAR',
           roomName: '제03관 · 중앙 성소 10시대 통합 대제단홀',
-          x: 102.5,
-          y: 41.5,
+          x: Math.round((altarRect.x + 3.5) * 10) / 10,
+          y: Math.round((altarRect.y + altarRect.h - 6.5) * 10) / 10,
           w: 4.2,
           h: 1.8,
           icon: '◆',
@@ -1230,8 +1399,8 @@ export class SpawnStageObjectsUseCase {
           name: '10대 시대 연대기 봉안 수칙비',
           roomId: 'ROOM_CORE_ALTAR',
           roomName: '제03관 · 중앙 성소 10시대 통합 대제단홀',
-          x: 135.5,
-          y: 40.5,
+          x: Math.round((altarRect.x + altarRect.w - 7.5) * 10) / 10,
+          y: Math.round((altarRect.y + altarRect.h - 6.5) * 10) / 10,
           w: 4.0,
           h: 2.2,
           icon: '◆',
@@ -1242,24 +1411,28 @@ export class SpawnStageObjectsUseCase {
         }),
       ],
     };
+    slotById.set(altarSlot.slotId, { slot: altarSlot, room: coreAltarRoom });
 
+    const wsRect = computeRoomRectInSlot(workshopSlot, 39, 40);
+    const wsDoors = buildDoorsForSlot(
+      wsRect.x,
+      wsRect.y,
+      wsRect.w,
+      wsRect.h,
+      workshopSlot.openSides,
+      { mainSide: workshopSlot.mainCorridorSide, addSideCrouchDoors: true }
+    );
     const coreWorkshopRoom: SchoolRoom = {
       id: 'ROOM_CORE_WORKSHOP',
       roomNumber: 7,
       name: '제07관 · 중앙 과학 실험 & 도구 공작소',
       shortLabel: '⑦ 과학·공작소',
-      x: 51,
-      y: 60,
-      w: 39, // 39m x 40m = 1,560㎡
-      h: 40,
-      door: { x: 89.4, y: 77.8, w: 1.2, h: 4.4, side: 'EAST' },
-      doors: [
-        { x: 68.3, y: 59.4, w: 4.4, h: 1.2, side: 'NORTH' },
-        { x: 50.4, y: 77.8, w: 1.2, h: 4.4, side: 'WEST' },
-        { x: 89.4, y: 67.6, w: 1.2, h: 2.8, side: 'EAST', crouchOnly: true },
-        { x: 89.4, y: 77.8, w: 1.2, h: 4.4, side: 'EAST' },
-        { x: 68.3, y: 99.4, w: 4.4, h: 1.2, side: 'SOUTH' },
-      ],
+      x: wsRect.x,
+      y: wsRect.y,
+      w: wsRect.w,
+      h: wsRect.h,
+      door: wsDoors.find((d) => d.side === workshopSlot.mainCorridorSide) ?? wsDoors[0],
+      doors: wsDoors,
       roomType: 'WORKSHOP',
       bgTileColor: '#16201C',
       borderColor: '#52826B',
@@ -1270,8 +1443,8 @@ export class SpawnStageObjectsUseCase {
           name: '자성 광물 계측 실험대',
           roomId: 'ROOM_CORE_WORKSHOP',
           roomName: '제07관 · 중앙 과학 실험 & 도구 공작소',
-          x: 55.0,
-          y: 64.0,
+          x: Math.round((wsRect.x + 3.4) * 10) / 10,
+          y: Math.round((wsRect.y + 4.4) * 10) / 10,
           w: 4.8,
           h: 1.8,
           icon: '⚗️',
@@ -1286,8 +1459,8 @@ export class SpawnStageObjectsUseCase {
           name: '집현전 시약·광물 반응 실험대',
           roomId: 'ROOM_CORE_WORKSHOP',
           roomName: '제07관 · 중앙 과학 실험 & 도구 공작소',
-          x: 68.1,
-          y: 74.0,
+          x: Math.round((wsRect.x + wsRect.w * 0.5 - 2.4) * 10) / 10,
+          y: Math.round((wsRect.y + 14.8) * 10) / 10,
           w: 4.8,
           h: 1.8,
           icon: '⚗️',
@@ -1302,8 +1475,8 @@ export class SpawnStageObjectsUseCase {
           name: '황실 대장간 무쇠 모루',
           roomId: 'ROOM_CORE_WORKSHOP',
           roomName: '제07관 · 중앙 과학 실험 & 도구 공작소',
-          x: 82.0,
-          y: 64.5,
+          x: Math.round((wsRect.x + wsRect.w - 6.8) * 10) / 10,
+          y: Math.round((wsRect.y + 4.6) * 10) / 10,
           w: 3.0,
           h: 2.0,
           icon: '◆',
@@ -1317,8 +1490,8 @@ export class SpawnStageObjectsUseCase {
           name: '건조 참나무·장대 적재함',
           roomId: 'ROOM_CORE_WORKSHOP',
           roomName: '제07관 · 중앙 과학 실험 & 도구 공작소',
-          x: 55.0,
-          y: 91.5,
+          x: Math.round((wsRect.x + 3.4) * 10) / 10,
+          y: Math.round((wsRect.y + wsRect.h - 6.6) * 10) / 10,
           w: 4.2,
           h: 2.4,
           icon: '◆',
@@ -1332,8 +1505,8 @@ export class SpawnStageObjectsUseCase {
           name: '결속 로프 & 도면 공구장',
           roomId: 'ROOM_CORE_WORKSHOP',
           roomName: '제07관 · 중앙 과학 실험 & 도구 공작소',
-          x: 80.2,
-          y: 92.0,
+          x: Math.round((wsRect.x + wsRect.w - 8.2) * 10) / 10,
+          y: Math.round((wsRect.y + wsRect.h - 6.2) * 10) / 10,
           w: 4.8,
           h: 1.8,
           icon: '◆',
@@ -1343,24 +1516,28 @@ export class SpawnStageObjectsUseCase {
         }),
       ],
     };
+    slotById.set(workshopSlot.slotId, { slot: workshopSlot, room: coreWorkshopRoom });
 
+    const libRect = computeRoomRectInSlot(librarySlot, 40, 45);
+    const libDoors = buildDoorsForSlot(
+      libRect.x,
+      libRect.y,
+      libRect.w,
+      libRect.h,
+      librarySlot.openSides,
+      { mainSide: librarySlot.mainCorridorSide, addSideCrouchDoors: true }
+    );
     const coreLibraryRoom: SchoolRoom = {
       id: 'ROOM_CORE_LIBRARY',
       roomNumber: 8,
       name: '제08관 · 중앙 서고 황실 심층 도서관',
       shortLabel: '⑧ 심층 도서관',
-      x: 152,
-      y: 58,
-      w: 41, // 41m x 46m = 1,886㎡
-      h: 46,
-      door: { x: 151.4, y: 78.8, w: 1.2, h: 4.4, side: 'WEST' },
-      doors: [
-        { x: 170.3, y: 57.4, w: 4.4, h: 1.2, side: 'NORTH' },
-        { x: 151.4, y: 78.8, w: 1.2, h: 4.4, side: 'WEST' },
-        { x: 151.4, y: 92.2, w: 1.2, h: 2.8, side: 'WEST', crouchOnly: true },
-        { x: 192.4, y: 78.8, w: 1.2, h: 4.4, side: 'EAST' },
-        { x: 170.3, y: 103.4, w: 4.4, h: 1.2, side: 'SOUTH' },
-      ],
+      x: libRect.x,
+      y: libRect.y,
+      w: libRect.w,
+      h: libRect.h,
+      door: libDoors.find((d) => d.side === librarySlot.mainCorridorSide) ?? libDoors[0],
+      doors: libDoors,
       roomType: 'LIBRARY',
       bgTileColor: '#221B15',
       borderColor: '#9C7A4C',
@@ -1371,9 +1548,9 @@ export class SpawnStageObjectsUseCase {
           name: '왕조실록 목판 장서각 (제1열)',
           roomId: 'ROOM_CORE_LIBRARY',
           roomName: '제08관 · 중앙 서고 황실 심층 도서관',
-          x: 178.5,
-          y: 64.0,
-          w: 6.5,
+          x: Math.round((libRect.x + libRect.w - 9.8) * 10) / 10,
+          y: Math.round((libRect.y + 5.5) * 10) / 10,
+          w: 6.2,
           h: 1.6,
           icon: '◆',
           inspectSubtitle: '역대 실록과 의궤가 보관된 대형 서가',
@@ -1386,9 +1563,9 @@ export class SpawnStageObjectsUseCase {
           name: '고문서·비문 탁본 서가 (제2열)',
           roomId: 'ROOM_CORE_LIBRARY',
           roomName: '제08관 · 중앙 서고 황실 심층 도서관',
-          x: 156.5,
-          y: 88.5,
-          w: 6.5,
+          x: Math.round((libRect.x + 3.6) * 10) / 10,
+          y: Math.round((libRect.y + libRect.h - 13.2) * 10) / 10,
+          w: 6.2,
           h: 1.6,
           icon: '◆',
           inspectSubtitle: '심층 서고 서남쪽의 금석문 탁본 책장',
@@ -1401,8 +1578,8 @@ export class SpawnStageObjectsUseCase {
           name: '수석 사서 열람 기록대',
           roomId: 'ROOM_CORE_LIBRARY',
           roomName: '제08관 · 중앙 서고 황실 심층 도서관',
-          x: 157.0,
-          y: 96.5,
+          x: Math.round((libRect.x + 3.8) * 10) / 10,
+          y: Math.round((libRect.y + libRect.h - 6.0) * 10) / 10,
           w: 4.0,
           h: 1.8,
           icon: '◆',
@@ -1412,37 +1589,67 @@ export class SpawnStageObjectsUseCase {
         }),
       ],
     };
+    slotById.set(librarySlot.slotId, { slot: librarySlot, room: coreLibraryRoom });
 
+    const exitRect = computeRoomRectInSlot(exitSlot, 24, 22);
+    const exitDoorSide: 'NORTH' | 'SOUTH' = exitSlot.mainCorridorSide;
+    const exitDoors = buildDoorsForSlot(
+      exitRect.x,
+      exitRect.y,
+      exitRect.w,
+      exitRect.h,
+      [exitDoorSide]
+    );
     const coreExitRoom: SchoolRoom = {
       id: 'ROOM_CORE_EXIT',
       roomNumber: 12,
       name: '제12관 · 황실 봉인 출구실 (열쇠 잠금 출구)',
       shortLabel: '⑫ 봉인 출구실',
-      x: 109,
-      y: 145,
-      w: 24, // 24m x 22m = 528㎡ (열쇠로 여는 전용 출구 밀실!)
-      h: 22,
-      door: { x: 118.8, y: 144.4, w: 4.4, h: 1.2, side: 'NORTH' },
-      doors: [{ x: 118.8, y: 144.4, w: 4.4, h: 1.2, side: 'NORTH' }],
+      x: exitRect.x,
+      y: exitRect.y,
+      w: exitRect.w,
+      h: exitRect.h,
+      door: exitDoors[0],
+      doors: exitDoors,
       roomType: 'EXIT_CHAMBER',
       isLockedExitRoom: true,
       bgTileColor: '#261815',
       borderColor: '#D4AF37',
       furniture: [],
     };
+    slotById.set(exitSlot.slotId, { slot: exitSlot, room: coreExitRoom });
 
-    // 퍼즐 조각 4개를 모두 모아야 입장할 수 있는 [비밀의 방 26번방]
+    // 퍼즐 조각 4개를 모두 모아야 입장할 수 있는 [비밀의 방 26번방] (매 게임마다 무작위 위치로 이동!)
+    const s26Rect = computeRoomRectInSlot(secret26Slot, 18, 22);
+    const s26DoorSide: 'NORTH' | 'SOUTH' = secret26Slot.mainCorridorSide;
+    const s26Doors = buildDoorsForSlot(
+      s26Rect.x,
+      s26Rect.y,
+      s26Rect.w,
+      s26Rect.h,
+      [s26DoorSide]
+    );
+    const s26CenterX = Math.round((s26Rect.x + s26Rect.w * 0.5) * 10) / 10;
+    const s26MonumentY =
+      s26DoorSide === 'NORTH'
+        ? Math.round((s26Rect.y + s26Rect.h - 3.8) * 10) / 10
+        : Math.round((s26Rect.y + 2.0) * 10) / 10;
+    const s26SafeY =
+      s26DoorSide === 'NORTH'
+        ? Math.round((s26Rect.y + 5.6) * 10) / 10
+        : Math.round((s26Rect.y + s26Rect.h - 7.0) * 10) / 10;
+
     const secretRoom26: SchoolRoom = {
       id: 'ROOM_SECRET_26',
       roomNumber: 26,
       name: '제26관 · 비밀의 방 (26번방 · 퍼즐 4조각 봉인실)',
       shortLabel: '26 비밀의 방',
-      x: 136,
-      y: 146,
-      w: 15, // 15m x 21m = 315㎡
-      h: 21,
-      door: { x: 141.3, y: 145.4, w: 4.4, h: 1.2, side: 'NORTH' },
-      doors: [{ x: 141.3, y: 145.4, w: 4.4, h: 1.2, side: 'NORTH' }],
+      x: s26Rect.x,
+      y: s26Rect.y,
+      w: s26Rect.w,
+      h: s26Rect.h,
+      door: s26Doors[0],
+      doors: s26Doors,
       roomType: 'SECRET_VAULT',
       isLockedSecretRoom: true,
       bgTileColor: '#1E142B',
@@ -1454,8 +1661,8 @@ export class SpawnStageObjectsUseCase {
           name: '26번 비밀의 방 · 황실 비록 각인석',
           roomId: 'ROOM_SECRET_26',
           roomName: '제26관 · 비밀의 방 (26번방)',
-          x: 141.8,
-          y: 163.2,
+          x: Math.round((s26CenterX - 1.7) * 10) / 10,
+          y: s26MonumentY,
           w: 3.4,
           h: 1.8,
           icon: '◆',
@@ -1470,8 +1677,8 @@ export class SpawnStageObjectsUseCase {
           name: '26번방 황실 비보 금고 (비밀 문제 보상)',
           roomId: 'ROOM_SECRET_26',
           roomName: '제26관 · 비밀의 방 (26번방)',
-          x: 142.3,
-          y: 151.4,
+          x: Math.round((s26CenterX - 1.2) * 10) / 10,
+          y: s26SafeY,
           w: 2.4,
           h: 1.4,
           icon: '🏆',
@@ -1482,23 +1689,24 @@ export class SpawnStageObjectsUseCase {
         }),
       ],
     };
+    slotById.set(secret26Slot.slotId, { slot: secret26Slot, room: secretRoom26 });
 
     const rooms: SchoolRoom[] = [
-      builtEraHalls[0].room, // 01 석기 (33x41)
-      builtEraHalls[1].room, // 02 고조선 (37x43)
-      coreAltarRoom, // 03 통합 대제단홀 (46x47)
-      builtEraHalls[2].room, // 04 삼국·가야 (43x45)
-      builtEraHalls[3].room, // 05 후삼국 (31x38)
-      builtEraHalls[4].room, // 06 고려 (36x42)
-      coreWorkshopRoom, // 07 과학·공작소 (39x40)
-      coreLibraryRoom, // 08 심층 도서관 (41x46)
-      builtEraHalls[5].room, // 09 조선 (32x39)
-      builtEraHalls[6].room, // 10 대한제국 (40x50)
-      builtEraHalls[7].room, // 11 독립운동 (35x48)
-      coreExitRoom, // 12 봉인 출구실 (24x22 · 열쇠 개방 출구방)
-      builtEraHalls[8].room, // 13 위인 전당 (38x52)
-      builtEraHalls[9].room, // 14 국보 수장고 (34x55)
-      secretRoom26, // 26 비밀의 방 (15x21 · 퍼즐 4조각 개방 비밀방)
+      builtEraHalls[0].room,
+      builtEraHalls[1].room,
+      coreAltarRoom,
+      builtEraHalls[2].room,
+      builtEraHalls[3].room,
+      builtEraHalls[4].room,
+      coreWorkshopRoom,
+      coreLibraryRoom,
+      builtEraHalls[5].room,
+      builtEraHalls[6].room,
+      builtEraHalls[7].room,
+      coreExitRoom,
+      builtEraHalls[8].room,
+      builtEraHalls[9].room,
+      secretRoom26,
     ];
 
     // 3. 비대칭 밀실 외곽을 빈틈없이 감싸는 대회랑(Corridors) 및 중앙 대광장 로비 영역 정의
@@ -1520,7 +1728,7 @@ export class SpawnStageObjectsUseCase {
       { id: 'AVE_SOUTHEAST', name: '남동측 시대 통합 대회랑', x: 144, y: 104, w: 93, h: 63 },
     ];
 
-    // 3-2. 중앙 대광장 및 회랑 배치 사물
+    // 3-2. 중앙 대광장 및 회랑 배치 사물 (어느 15개 방 슬롯 배치와도 충돌하지 않는 안전 구역)
     const corridorFurniture: SchoolFurniture[] = [
       makeFurniture({
         id: 'fl_grand_nb',
@@ -1533,9 +1741,9 @@ export class SpawnStageObjectsUseCase {
         w: 1.6,
         h: 4.2,
         icon: '◆',
-        inspectSubtitle: '240m×170m 비대칭 14관 구역도 및 열쇠 출구실 안내',
+        inspectSubtitle: '240m×170m 동적 미궁 15관 구역도 및 열쇠 출구실 안내',
         inspectDescription:
-          '14개 모든 방이 각기 다른 크기(24m×22m부터 46m×47m까지)로 설계되어 있으며, 남쪽 끝 [⑫ 황실 봉인 출구실]은 도서관 틈새에서 인양한 열쇠로 문을 열어야 내부 탈출 출구로 진입할 수 있다. [M] 키로 전체 도면을 확인하라.',
+          '게임이 시작될 때마다 15개 모든 방과 아이템의 위치가 새롭게 재배치된다! [⑫ 황실 봉인 출구실]은 심층 도서관 틈새에서 인양한 열쇠로 문을 열어야 내부 탈출 출구로 진입할 수 있으며, [26번 비밀의 방]은 퍼즐 4조각이 필요하다. [M] 키로 전체 도면을 확인하라.',
         isContainer: false,
       }),
       makeFurniture({
@@ -1606,7 +1814,7 @@ export class SpawnStageObjectsUseCase {
         roomId: 'CORRIDOR',
         roomName: '북측 시대 통합 대회랑',
         x: 181.0,
-        y: 52.2,
+        y: 52.8,
         w: 3.8,
         h: 1.2,
         icon: '◆',
@@ -1620,8 +1828,8 @@ export class SpawnStageObjectsUseCase {
         name: '남서 대회랑 청동 급수대',
         roomId: 'CORRIDOR',
         roomName: '남서측 시대 통합 대회랑',
-        x: 45.5,
-        y: 107.0,
+        x: 39.2,
+        y: 107.2,
         w: 1.4,
         h: 2.2,
         icon: '◆',
@@ -1632,16 +1840,16 @@ export class SpawnStageObjectsUseCase {
       makeFurniture({
         id: 'fc_corr_dp1',
         type: 'DISPLAY_CASE',
-        name: '봉인 전정 광장 특별 보관함',
+        name: '남측 대회랑 특별 보관함',
         roomId: 'CORRIDOR',
-        roomName: '봉인 출구실 북측 전정 광장',
-        x: 103.5,
-        y: 124.0,
+        roomName: '남측 시대 통합 대회랑',
+        x: 108.0,
+        y: 107.0,
         w: 2.4,
-        h: 3.2,
+        h: 2.2,
         icon: '◆',
-        inspectSubtitle: '봉인 출구실 앞 광장의 황동 장식 진열장',
-        inspectDescription: '전정 광장 서편 진열장 하단의 예비 보관 서랍을 열어 수색했다.',
+        inspectSubtitle: '남측 대통로의 황동 장식 진열장',
+        inspectDescription: '남측 대통로 진열장 하단의 예비 보관 서랍을 열어 수색했다.',
         isContainer: true,
       }),
       makeFurniture({
@@ -1667,32 +1875,84 @@ export class SpawnStageObjectsUseCase {
       ...corridorFurniture,
     ];
 
-    // 4. 핵심 6대 랜드마크 지물 위치 및 충돌 경계 정의
-    const altarPos = new Coordinate2D(121.0, 12.5);
-    const altarBounds: WallSegment = { x: 116.8, y: 11.4, w: 8.4, h: 2.2 };
+    // 4. 핵심 7대 랜드마크 지물 위치 및 충돌 경계 — 모두 랜덤 배치된 방 좌표 기준 동적 계산!
+    const altarCenterX = Math.round((altarRect.x + altarRect.w * 0.5) * 10) / 10;
+    const altarCenterY = Math.round((altarRect.y + 10.2) * 10) / 10;
+    const altarPos = new Coordinate2D(altarCenterX, altarCenterY);
+    const altarBounds: WallSegment = {
+      x: Math.round((altarCenterX - 4.2) * 10) / 10,
+      y: Math.round((altarCenterY - 1.1) * 10) / 10,
+      w: 8.4,
+      h: 2.2,
+    };
 
-    const workbenchPos = new Coordinate2D(70.5, 67.5);
-    const workbenchBounds: WallSegment = { x: 68.8, y: 66.4, w: 3.4, h: 2.2 };
+    const wbCenterX = Math.round((wsRect.x + wsRect.w * 0.5) * 10) / 10;
+    const wbCenterY = Math.round((wsRect.y + 9.2) * 10) / 10;
+    const workbenchPos = new Coordinate2D(wbCenterX, wbCenterY);
+    const workbenchBounds: WallSegment = {
+      x: Math.round((wbCenterX - 1.7) * 10) / 10,
+      y: Math.round((wbCenterY - 1.1) * 10) / 10,
+      w: 3.4,
+      h: 2.2,
+    };
 
-    const bookshelfPos = new Coordinate2D(162.5, 65.5);
-    const bookshelfBounds: WallSegment = { x: 160.6, y: 64.6, w: 3.8, h: 1.8 };
+    const bsCenterX = Math.round((libRect.x + libRect.w * 0.3) * 10) / 10;
+    const bsCenterY = Math.round((libRect.y + 8.5) * 10) / 10;
+    const bookshelfPos = new Coordinate2D(bsCenterX, bsCenterY);
+    const bookshelfBounds: WallSegment = {
+      x: Math.round((bsCenterX - 1.9) * 10) / 10,
+      y: Math.round((bsCenterY - 0.9) * 10) / 10,
+      w: 3.8,
+      h: 1.8,
+    };
 
-    const narrowGapPos = new Coordinate2D(185.0, 97.5);
-    const narrowGapBounds: WallSegment = { x: 183.3, y: 96.5, w: 3.4, h: 2.0 };
+    const gapCenterX = Math.round((libRect.x + libRect.w - 6.0) * 10) / 10;
+    const gapCenterY = Math.round((libRect.y + libRect.h - 5.5) * 10) / 10;
+    const narrowGapPos = new Coordinate2D(gapCenterX, gapCenterY);
+    const narrowGapBounds: WallSegment = {
+      x: Math.round((gapCenterX - 1.7) * 10) / 10,
+      y: Math.round((gapCenterY - 1.0) * 10) / 10,
+      w: 3.4,
+      h: 2.0,
+    };
 
-    const exitDoorPos = new Coordinate2D(121.0, 145.0);
-    const exitDoorBounds: WallSegment = { x: 118.8, y: 144.6, w: 4.4, h: 0.8 };
+    const exitCenterX = Math.round((exitRect.x + exitRect.w * 0.5) * 10) / 10;
+    const exitDoorY =
+      exitDoorSide === 'NORTH' ? exitRect.y : Math.round((exitRect.y + exitRect.h) * 10) / 10;
+    const exitDoorPos = new Coordinate2D(exitCenterX, exitDoorY);
+    const exitDoorBounds: WallSegment = {
+      x: Math.round((exitCenterX - 2.2) * 10) / 10,
+      y: Math.round((exitDoorY - 0.4) * 10) / 10,
+      w: 4.4,
+      h: 0.8,
+    };
 
-    const secretRoomDoorPos = new Coordinate2D(143.5, 146.0);
-    const secretRoomDoorBounds: WallSegment = { x: 141.3, y: 145.6, w: 4.4, h: 0.8 };
+    const exitGateY =
+      exitDoorSide === 'NORTH'
+        ? Math.round((exitRect.y + exitRect.h - 6.5) * 10) / 10
+        : Math.round((exitRect.y + 6.5) * 10) / 10;
+    const exitGatePos = new Coordinate2D(exitCenterX, exitGateY);
+    const exitGateBounds: WallSegment = {
+      x: Math.round((exitCenterX - 2.4) * 10) / 10,
+      y: Math.round((exitGateY - 1.2) * 10) / 10,
+      w: 4.8,
+      h: 2.4,
+    };
 
-    const exitGatePos = new Coordinate2D(121.0, 159.5);
-    const exitGateBounds: WallSegment = { x: 118.6, y: 158.3, w: 4.8, h: 2.4 };
+    const s26DoorY =
+      s26DoorSide === 'NORTH' ? s26Rect.y : Math.round((s26Rect.y + s26Rect.h) * 10) / 10;
+    const secretRoomDoorPos = new Coordinate2D(s26CenterX, s26DoorY);
+    const secretRoomDoorBounds: WallSegment = {
+      x: Math.round((s26CenterX - 2.2) * 10) / 10,
+      y: Math.round((s26DoorY - 0.4) * 10) / 10,
+      w: 4.4,
+      h: 0.8,
+    };
 
     // 플레이어 시작 위치: 중앙 대광장 정중앙
     const playerSpawn = new Coordinate2D(121.0, 81.0);
 
-    // 5. 외벽 + 14개 밀실 경계벽 + 밀실 내부 미로 격벽
+    // 5. 외벽 + 15개 밀실 경계벽 + 밀실 내부 미로 격벽
     const walls: WallSegment[] = [
       { x: 2.6, y: 2.6, w: 234.8, h: 0.8, kind: 'OUTER' },
       { x: 2.6, y: 166.6, w: 234.8, h: 0.8, kind: 'OUTER' },
@@ -1708,28 +1968,43 @@ export class SpawnStageObjectsUseCase {
       walls.push(...eh.internalWalls);
     }
 
-    // 코어 성소 내부 장식 열주·미로 격벽 (중앙 2.8m 구간은 곡괭이로 뚫어 단축 통로를 개통할 수 있는 균열 벽돌로 구성!)
+    // 코어 3개 성소 내부 장식 열주·미로 격벽 + 중앙 2.6m 채굴 단축 벽돌 (동적 방 좌표 기준)
+    const altarColL = Math.round((altarRect.x + altarRect.w * 0.24) * 10) / 10;
+    const altarColR = Math.round((altarRect.x + altarRect.w * 0.76 - 0.8) * 10) / 10;
+    const altarMidY = Math.round((altarRect.y + altarRect.h * 0.56) * 10) / 10;
+
+    const wsColL = Math.round((wsRect.x + wsRect.w * 0.26) * 10) / 10;
+    const wsColR = Math.round((wsRect.x + wsRect.w * 0.74 - 0.7) * 10) / 10;
+    const wsMidY = Math.round((wsRect.y + wsRect.h * 0.56) * 10) / 10;
+
+    const libWallNY = Math.round((libRect.y + libRect.h * 0.33) * 10) / 10;
+    const libWallNX0 = Math.round((libRect.x + 1.0) * 10) / 10;
+    const libWallNSpan = Math.max(8.0, Math.round((libRect.w * 0.44) * 10) / 10);
+    const libWallNSeg = Math.round(((libWallNSpan - 2.6) / 2) * 10) / 10;
+    const libBrickNX = Math.round((libWallNX0 + libWallNSeg) * 10) / 10;
+
+    const libWallSY = Math.round((libRect.y + libRect.h * 0.72) * 10) / 10;
+    const libWallSSpan = Math.max(8.0, Math.round((libRect.w * 0.44) * 10) / 10);
+    const libWallSX0 = Math.round((libRect.x + libRect.w - 1.0 - libWallSSpan) * 10) / 10;
+    const libWallSSeg = Math.round(((libWallSSpan - 2.6) / 2) * 10) / 10;
+    const libBrickSX = Math.round((libWallSX0 + libWallSSeg) * 10) / 10;
+
     const coreInternalWalls: WallSegment[] = [
-      // 통합 대제단홀 좌우 성소 열주벽 (가운데 24.6~27.4m 구간은 단축 통로 균열 벽돌)
-      { x: 109.0, y: 18.0, w: 0.8, h: 6.6, kind: 'INTERNAL' },
-      { x: 109.0, y: 27.4, w: 0.8, h: 6.6, kind: 'INTERNAL' },
-      { x: 132.2, y: 18.0, w: 0.8, h: 6.6, kind: 'INTERNAL' },
-      { x: 132.2, y: 27.4, w: 0.8, h: 6.6, kind: 'INTERNAL' },
-      // 과학·공작소 작업 구획 격벽 (가운데 구간 단축 벽돌)
-      { x: 61.5, y: 70.0, w: 0.7, h: 5.1, kind: 'INTERNAL' },
-      { x: 61.5, y: 77.9, w: 0.7, h: 5.1, kind: 'INTERNAL' },
-      { x: 78.8, y: 75.0, w: 0.7, h: 5.1, kind: 'INTERNAL' },
-      { x: 78.8, y: 82.9, w: 0.7, h: 5.1, kind: 'INTERNAL' },
-      // 심층 도서관 서고 미로 격벽 (가운데 구간 단축 벽돌 — 채굴 시 협소한 틈새 직통!)
-      { x: 152.4, y: 72.5, w: 7.6, h: 0.7, kind: 'INTERNAL' },
-      { x: 162.8, y: 72.5, w: 7.6, h: 0.7, kind: 'INTERNAL' },
-      { x: 174.0, y: 86.5, w: 7.9, h: 0.7, kind: 'INTERNAL' },
-      { x: 184.7, y: 86.5, w: 7.9, h: 0.7, kind: 'INTERNAL' },
-      // 외곽 종단 갤러리 바리케이드 (좌우 철책 + 중앙 2.8m 채굴 개통 벽돌!)
-      { x: 36.4, y: 41.0, w: 5.7, h: 0.8, kind: 'BLOCKADE' },
-      { x: 44.9, y: 41.0, w: 5.7, h: 0.8, kind: 'BLOCKADE' },
-      { x: 192.4, y: 118.0, w: 3.7, h: 0.8, kind: 'BLOCKADE' },
-      { x: 198.9, y: 118.0, w: 3.7, h: 0.8, kind: 'BLOCKADE' },
+      // 통합 대제단홀 좌우 성소 열주벽
+      { x: altarColL, y: Math.round((altarMidY - 7.5) * 10) / 10, w: 0.8, h: 6.2, kind: 'INTERNAL' },
+      { x: altarColL, y: Math.round((altarMidY + 1.3) * 10) / 10, w: 0.8, h: 6.2, kind: 'INTERNAL' },
+      { x: altarColR, y: Math.round((altarMidY - 7.5) * 10) / 10, w: 0.8, h: 6.2, kind: 'INTERNAL' },
+      { x: altarColR, y: Math.round((altarMidY + 1.3) * 10) / 10, w: 0.8, h: 6.2, kind: 'INTERNAL' },
+      // 과학·공작소 작업 구획 격벽
+      { x: wsColL, y: Math.round((wsMidY - 6.2) * 10) / 10, w: 0.7, h: 4.9, kind: 'INTERNAL' },
+      { x: wsColL, y: Math.round((wsMidY + 1.3) * 10) / 10, w: 0.7, h: 4.9, kind: 'INTERNAL' },
+      { x: wsColR, y: Math.round((wsMidY - 6.2) * 10) / 10, w: 0.7, h: 4.9, kind: 'INTERNAL' },
+      { x: wsColR, y: Math.round((wsMidY + 1.3) * 10) / 10, w: 0.7, h: 4.9, kind: 'INTERNAL' },
+      // 심층 도서관 서고 미로 격벽
+      { x: libWallNX0, y: libWallNY, w: libWallNSeg, h: 0.7, kind: 'INTERNAL' },
+      { x: Math.round((libBrickNX + 2.6) * 10) / 10, y: libWallNY, w: libWallNSeg, h: 0.7, kind: 'INTERNAL' },
+      { x: libWallSX0, y: libWallSY, w: libWallSSeg, h: 0.7, kind: 'INTERNAL' },
+      { x: Math.round((libBrickSX + 2.6) * 10) / 10, y: libWallSY, w: libWallSSeg, h: 0.7, kind: 'INTERNAL' },
       // 중앙 대광장 북측 [비밀 숙이기 보물고] (시작 지점 정면 12m · [X/Ctrl] 숙여 진입!)
       { x: 117.5, y: 61.5, w: 7.0, h: 0.7, kind: 'INTERNAL' },
       { x: 117.5, y: 61.5, w: 0.7, h: 6.5, kind: 'INTERNAL' },
@@ -1759,9 +2034,8 @@ export class SpawnStageObjectsUseCase {
       },
       { x: 122.5, y: 92.5, w: 2.0, h: 0.7, kind: 'INTERNAL' },
     ];
-    walls.push(...coreInternalWalls);
 
-    // 곡괭이로 파괴하면 실제 물리 충돌(obstacles)이 사라져 지름길이 열리는 비밀 단축 통로 벽돌 8곳!
+    // 곡괭이로 파괴하면 실제 물리 충돌(obstacles)이 사라져 지름길이 열리는 비밀 단축 통로 벽돌
     const shortcutBrickSpecs: Array<{
       id: string;
       name: string;
@@ -1778,9 +2052,9 @@ export class SpawnStageObjectsUseCase {
         roomId: 'ROOM_CORE_ALTAR',
         roomName: '제03관 · 중앙 성소 10시대 통합 대제단홀',
         hidingSpotName: '통합 대제단홀 서측 열주 중앙 균열벽',
-        x: 109.4,
-        y: 26.0,
-        bounds: { x: 108.8, y: 24.7, w: 1.2, h: 2.6 },
+        x: Math.round((altarColL + 0.4) * 10) / 10,
+        y: altarMidY,
+        bounds: { x: Math.round((altarColL - 0.2) * 10) / 10, y: Math.round((altarMidY - 1.3) * 10) / 10, w: 1.2, h: 2.6 },
       },
       {
         id: `${stageId}_SHORTCUT_ALTAR_E`,
@@ -1788,9 +2062,9 @@ export class SpawnStageObjectsUseCase {
         roomId: 'ROOM_CORE_ALTAR',
         roomName: '제03관 · 중앙 성소 10시대 통합 대제단홀',
         hidingSpotName: '통합 대제단홀 동측 열주 중앙 균열벽',
-        x: 132.6,
-        y: 26.0,
-        bounds: { x: 132.0, y: 24.7, w: 1.2, h: 2.6 },
+        x: Math.round((altarColR + 0.4) * 10) / 10,
+        y: altarMidY,
+        bounds: { x: Math.round((altarColR - 0.2) * 10) / 10, y: Math.round((altarMidY - 1.3) * 10) / 10, w: 1.2, h: 2.6 },
       },
       {
         id: `${stageId}_SHORTCUT_WORKSHOP_W`,
@@ -1798,9 +2072,9 @@ export class SpawnStageObjectsUseCase {
         roomId: 'ROOM_CORE_WORKSHOP',
         roomName: '제07관 · 중앙 과학 실험 & 도구 공작소',
         hidingSpotName: '공작소 서측 격벽 지름길 통로',
-        x: 61.85,
-        y: 76.5,
-        bounds: { x: 61.25, y: 75.2, w: 1.2, h: 2.6 },
+        x: Math.round((wsColL + 0.35) * 10) / 10,
+        y: wsMidY,
+        bounds: { x: Math.round((wsColL - 0.25) * 10) / 10, y: Math.round((wsMidY - 1.3) * 10) / 10, w: 1.2, h: 2.6 },
       },
       {
         id: `${stageId}_SHORTCUT_WORKSHOP_E`,
@@ -1808,9 +2082,9 @@ export class SpawnStageObjectsUseCase {
         roomId: 'ROOM_CORE_WORKSHOP',
         roomName: '제07관 · 중앙 과학 실험 & 도구 공작소',
         hidingSpotName: '공작소 동측 격벽 지름길 통로',
-        x: 79.15,
-        y: 81.5,
-        bounds: { x: 78.55, y: 80.2, w: 1.2, h: 2.6 },
+        x: Math.round((wsColR + 0.35) * 10) / 10,
+        y: wsMidY,
+        bounds: { x: Math.round((wsColR - 0.25) * 10) / 10, y: Math.round((wsMidY - 1.3) * 10) / 10, w: 1.2, h: 2.6 },
       },
       {
         id: `${stageId}_SHORTCUT_LIBRARY_N`,
@@ -1818,9 +2092,9 @@ export class SpawnStageObjectsUseCase {
         roomId: 'ROOM_CORE_LIBRARY',
         roomName: '제08관 · 중앙 서고 황실 심층 도서관',
         hidingSpotName: '심층 도서관 제1격벽 중앙 균열 통로',
-        x: 161.4,
-        y: 72.85,
-        bounds: { x: 160.1, y: 72.25, w: 2.6, h: 1.2 },
+        x: Math.round((libBrickNX + 1.3) * 10) / 10,
+        y: Math.round((libWallNY + 0.35) * 10) / 10,
+        bounds: { x: libBrickNX, y: Math.round((libWallNY - 0.25) * 10) / 10, w: 2.6, h: 1.2 },
       },
       {
         id: `${stageId}_SHORTCUT_LIBRARY_S`,
@@ -1828,31 +2102,85 @@ export class SpawnStageObjectsUseCase {
         roomId: 'ROOM_CORE_LIBRARY',
         roomName: '제08관 · 중앙 서고 황실 심층 도서관',
         hidingSpotName: '심층 도서관 제2격벽 협소한 틈새 직통로',
-        x: 183.3,
-        y: 86.85,
-        bounds: { x: 182.0, y: 86.25, w: 2.6, h: 1.2 },
-      },
-      {
-        id: `${stageId}_SHORTCUT_GAL_NW`,
-        name: '북서 종단 갤러리 개통 벽돌문',
-        roomId: 'CORRIDOR',
-        roomName: '북측 시대 통합 대회랑',
-        hidingSpotName: '서측 외곽 종단 갤러리 봉쇄 중앙 벽돌',
-        x: 43.5,
-        y: 41.4,
-        bounds: { x: 42.2, y: 40.8, w: 2.6, h: 1.2 },
-      },
-      {
-        id: `${stageId}_SHORTCUT_GAL_SE`,
-        name: '남동 종단 갤러리 개통 벽돌문',
-        roomId: 'CORRIDOR',
-        roomName: '남동측 시대 통합 대회랑',
-        hidingSpotName: '동측 외곽 종단 갤러리 봉쇄 중앙 벽돌',
-        x: 197.5,
-        y: 118.4,
-        bounds: { x: 196.2, y: 117.8, w: 2.6, h: 1.2 },
+        x: Math.round((libBrickSX + 1.3) * 10) / 10,
+        y: Math.round((libWallSY + 0.35) * 10) / 10,
+        bounds: { x: libBrickSX, y: Math.round((libWallSY - 0.25) * 10) / 10, w: 2.6, h: 1.2 },
       },
     ];
+
+    // 외곽 종단 갤러리 바리케이드 2곳 (인접 두 방의 실제 벽 경계 사이에 자동 정렬)
+    const addCorridorBlockadeIfSafe = (
+      leftSlotId: string,
+      rightSlotId: string,
+      brickId: string,
+      brickName: string,
+      corrName: string,
+      spotName: string,
+      preferNearBottom: boolean
+    ) => {
+      const leftEntry = slotById.get(leftSlotId);
+      const rightEntry = slotById.get(rightSlotId);
+      if (!leftEntry || !rightEntry) return;
+      const rL = leftEntry.room;
+      const rR = rightEntry.room;
+      const gapX0 = Math.round((rL.x + rL.w + 0.4) * 10) / 10;
+      const gapX1 = Math.round((rR.x - 0.4) * 10) / 10;
+      const gapW = gapX1 - gapX0;
+      if (gapW < 4.6 || gapW > 16.0) return;
+
+      const overlapY0 = Math.max(rL.y, rR.y) + 4.5;
+      const overlapY1 = Math.min(rL.y + rL.h, rR.y + rR.h) - 4.5;
+      if (overlapY1 - overlapY0 < 6.0) return;
+
+      const candidateY = preferNearBottom ? overlapY1 - 2.0 : overlapY0 + 2.0;
+      // 인접 방의 EAST/WEST 문과 최소 4.5m 이상 떨어져 있는지 검증
+      for (const d of [...rL.doors, ...rR.doors]) {
+        if (d.side === 'EAST' || d.side === 'WEST') {
+          if (Math.abs(candidateY - (d.y + d.h * 0.5)) < 4.8) return;
+        }
+      }
+
+      const sideW = Math.round(((gapW - 2.6) / 2) * 10) / 10;
+      if (sideW < 0.8) return;
+      const brickX = Math.round((gapX0 + sideW) * 10) / 10;
+      const y = Math.round(candidateY * 10) / 10;
+
+      coreInternalWalls.push(
+        { x: gapX0, y, w: sideW, h: 0.8, kind: 'BLOCKADE' },
+        { x: Math.round((brickX + 2.6) * 10) / 10, y, w: sideW, h: 0.8, kind: 'BLOCKADE' }
+      );
+      shortcutBrickSpecs.push({
+        id: brickId,
+        name: brickName,
+        roomId: 'CORRIDOR',
+        roomName: corrName,
+        hidingSpotName: spotName,
+        x: Math.round((brickX + 1.3) * 10) / 10,
+        y: Math.round((y + 0.4) * 10) / 10,
+        bounds: { x: brickX, y: Math.round((y - 0.2) * 10) / 10, w: 2.6, h: 1.2 },
+      });
+    };
+
+    addCorridorBlockadeIfSafe(
+      'S01',
+      'S02',
+      `${stageId}_SHORTCUT_GAL_NW`,
+      '북서 종단 갤러리 개통 벽돌문',
+      '북측 시대 통합 대회랑',
+      '서측 외곽 종단 갤러리 봉쇄 중앙 벽돌',
+      true
+    );
+    addCorridorBlockadeIfSafe(
+      'S14',
+      'S15',
+      `${stageId}_SHORTCUT_GAL_SE`,
+      '남동 종단 갤러리 개통 벽돌문',
+      '남동측 시대 통합 대회랑',
+      '동측 외곽 종단 갤러리 봉쇄 중앙 벽돌',
+      false
+    );
+
+    walls.push(...coreInternalWalls);
 
     const obstacles: WallSegment[] = [
       ...allFurniture.map((f) => ({ x: f.x, y: f.y, w: f.w, h: f.h })),
@@ -1863,6 +2191,10 @@ export class SpawnStageObjectsUseCase {
       exitGateBounds,
       ...shortcutBrickSpecs.map((sb) => sb.bounds),
     ];
+
+    const allRoomDoorCenters = rooms.flatMap((r) =>
+      r.doors.map((d) => ({ x: d.x + d.w * 0.5, y: d.y + d.h * 0.5 }))
+    );
 
     const collidesWithSolids = (cx: number, cy: number, margin: number): boolean => {
       for (const rect of [...walls, ...obstacles, exitDoorBounds, secretRoomDoorBounds]) {
@@ -1875,7 +2207,24 @@ export class SpawnStageObjectsUseCase {
       return false;
     };
 
-    // 6. 핵심 6대 고정 지물 등록
+    const isInsideSoccerPitch = (cx: number, cy: number, pad = 1.0): boolean => {
+      const g = SOCCER_GOAL_9_14;
+      return (
+        cx >= g.pitchX - pad &&
+        cx <= g.pitchX + g.pitchW + pad &&
+        cy >= g.pitchY - pad &&
+        cy <= g.pitchY + g.pitchH + pad
+      );
+    };
+
+    const isNearAnyDoor = (cx: number, cy: number, doorMargin = 3.5): boolean => {
+      for (const dc of allRoomDoorCenters) {
+        if (Math.hypot(cx - dc.x, cy - dc.y) < doorMargin) return true;
+      }
+      return false;
+    };
+
+    // 6. 핵심 7대 고정 지물 등록 (동적 방 위치 연동)
     const placedObjects: PlacedRoomObject[] = [
       {
         id: 'WORKBENCH',
@@ -1887,7 +2236,7 @@ export class SpawnStageObjectsUseCase {
         interactionDistanceMeters: 3.2,
         roomId: 'ROOM_CORE_WORKSHOP',
         roomName: '제07관 · 중앙 과학 실험 & 도구 공작소',
-        hidingSpotName: '중앙 과학·공작소 북중앙 작업 구역',
+        hidingSpotName: `${workshopSlot.regionLabel} · 과학·공작소 작업 구역`,
         isDiscovered: false,
       },
       {
@@ -1900,7 +2249,7 @@ export class SpawnStageObjectsUseCase {
         interactionDistanceMeters: 3.4,
         roomId: 'ROOM_CORE_ALTAR',
         roomName: '제03관 · 중앙 성소 10시대 통합 대제단홀',
-        hidingSpotName: '통합 대제단홀 북측 중앙 성소',
+        hidingSpotName: `${altarSlot.regionLabel} · 통합 대제단 성소`,
         isDiscovered: false,
       },
       {
@@ -1913,7 +2262,7 @@ export class SpawnStageObjectsUseCase {
         interactionDistanceMeters: 3.0,
         roomId: 'ROOM_CORE_LIBRARY',
         roomName: '제08관 · 중앙 서고 황실 심층 도서관',
-        hidingSpotName: '황실 심층 도서관 남동쪽 서가 격벽 뒤 균열',
+        hidingSpotName: `${librarySlot.regionLabel} · 심층 도서관 서가 격벽 뒤 균열`,
         isDiscovered: false,
       },
       {
@@ -1926,7 +2275,7 @@ export class SpawnStageObjectsUseCase {
         interactionDistanceMeters: 2.9,
         roomId: 'ROOM_CORE_LIBRARY',
         roomName: '제08관 · 중앙 서고 황실 심층 도서관',
-        hidingSpotName: '황실 심층 도서관 북서쪽 열람석',
+        hidingSpotName: `${librarySlot.regionLabel} · 심층 도서관 열람석`,
         isDiscovered: true,
       },
       {
@@ -1939,7 +2288,7 @@ export class SpawnStageObjectsUseCase {
         interactionDistanceMeters: 3.2,
         roomId: 'ROOM_CORE_EXIT',
         roomName: '제12관 · 황실 봉인 출구실',
-        hidingSpotName: '중앙 대광장 남쪽 전정 광장 끝 청동 봉인문',
+        hidingSpotName: `${exitSlot.regionLabel} · 황실 봉인 출구실 청동 봉인문`,
         isDiscovered: true,
       },
       {
@@ -1952,7 +2301,7 @@ export class SpawnStageObjectsUseCase {
         interactionDistanceMeters: 3.2,
         roomId: 'ROOM_CORE_EXIT',
         roomName: '제12관 · 황실 봉인 출구실',
-        hidingSpotName: '황실 봉인 출구실 내부 최종 탈출 대정문',
+        hidingSpotName: `${exitSlot.regionLabel} · 황실 봉인 출구실 내부 최종 탈출 대정문`,
         isDiscovered: true,
       },
       {
@@ -1965,21 +2314,150 @@ export class SpawnStageObjectsUseCase {
         interactionDistanceMeters: 3.2,
         roomId: 'ROOM_SECRET_26',
         roomName: '제26관 · 비밀의 방 (26번방)',
-        hidingSpotName: '봉인 출구실 동편 · 26번 비밀의 방 입구',
+        hidingSpotName: `${secret26Slot.regionLabel} · 26번 비밀의 방 입구`,
         isDiscovered: true,
       },
     ];
 
-    // 7. 10대 시대 전시관(Zone 1~10) 각각에 해당 시대의 역사 오브젝트 15종(총 150종) 배치!
+    const isTooCloseToPlaced = (cx: number, cy: number, minDist: number): boolean => {
+      for (const p of placedObjects) {
+        if (Math.hypot(cx - p.position.x, cy - p.position.y) < minDist) return true;
+      }
+      return false;
+    };
+
+    const isInsideAnyRoom = (cx: number, cy: number, pad = 0.6): boolean => {
+      for (const r of rooms) {
+        if (
+          cx >= r.x - pad &&
+          cx <= r.x + r.w + pad &&
+          cy >= r.y - pad &&
+          cy <= r.y + r.h + pad
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    // 방 내부의 무작위 안전 좌표 샘플러 (벽·가구·문·기존 아이템과 절대 겹치지 않음!)
+    const sampleSafePointInRoom = (
+      room: SchoolRoom,
+      clearance = 1.0,
+      minItemSpacing = 2.0,
+      fallbackSpots: Array<{ x: number; y: number }> = []
+    ): { x: number; y: number } => {
+      const margin = Math.max(2.2, clearance + 1.2);
+      const minX = room.x + margin;
+      const maxX = room.x + room.w - margin;
+      const minY = room.y + margin;
+      const maxY = room.y + room.h - margin;
+
+      if (maxX > minX && maxY > minY) {
+        for (let attempt = 0; attempt < 90; attempt++) {
+          const tx = Math.round((minX + rng() * (maxX - minX)) * 10) / 10;
+          const ty = Math.round((minY + rng() * (maxY - minY)) * 10) / 10;
+          if (collidesWithSolids(tx, ty, clearance)) continue;
+          if (isNearAnyDoor(tx, ty, 3.6)) continue;
+          if (isTooCloseToPlaced(tx, ty, minItemSpacing)) continue;
+          return { x: tx, y: ty };
+        }
+      }
+
+      for (const fb of shuffleArray(fallbackSpots, rng)) {
+        if (
+          !collidesWithSolids(fb.x, fb.y, Math.max(0.75, clearance - 0.15)) &&
+          !isNearAnyDoor(fb.x, fb.y, 2.8) &&
+          !isTooCloseToPlaced(fb.x, fb.y, Math.max(1.2, minItemSpacing - 0.6))
+        ) {
+          return { x: fb.x, y: fb.y };
+        }
+      }
+
+      const cx = Math.round((room.x + room.w * 0.5) * 10) / 10;
+      const cy = Math.round((room.y + room.h * 0.5) * 10) / 10;
+      for (let rad = 0; rad <= 12; rad += 1.2) {
+        for (let a = 0; a < 12; a++) {
+          const ang = (a / 12) * Math.PI * 2;
+          const tx = Math.round(Math.max(minX, Math.min(maxX, cx + Math.cos(ang) * rad)) * 10) / 10;
+          const ty = Math.round(Math.max(minY, Math.min(maxY, cy + Math.sin(ang) * rad)) * 10) / 10;
+          if (!collidesWithSolids(tx, ty, 0.85) && !isNearAnyDoor(tx, ty, 2.6)) {
+            return { x: tx, y: ty };
+          }
+        }
+      }
+      return { x: cx, y: cy };
+    };
+
+    const isInsideGrandLobby = (cx: number, cy: number, pad = 0.6): boolean =>
+      cx >= 98 - pad && cx <= 144 + pad && cy >= 58 - pad && cy <= 104 + pad;
+
+    // 열린 회랑/대광장 구역 내 무작위 안전 좌표 샘플러
+    const sampleSafePointInBoxes = (
+      boxes: Array<{ x0: number; y0: number; x1: number; y1: number; label: string }>,
+      clearance = 1.0,
+      minItemSpacing = 2.4,
+      opts?: {
+        allowInsideLobby?: boolean;
+        minSpawnDist?: number;
+        maxSpawnDist?: number;
+        doorMargin?: number;
+      }
+    ): { x: number; y: number; label: string } | null => {
+      const minSpawnDist = opts?.minSpawnDist ?? 4.6;
+      const maxSpawnDist = opts?.maxSpawnDist ?? Infinity;
+      const doorMargin = opts?.doorMargin ?? 3.8;
+      const shuffledBoxes = shuffleArray(boxes, rng);
+
+      for (let attempt = 0; attempt < 160; attempt++) {
+        const box = shuffledBoxes[attempt % shuffledBoxes.length];
+        if (!box || box.x1 <= box.x0 || box.y1 <= box.y0) continue;
+        const tx = Math.round((box.x0 + rng() * (box.x1 - box.x0)) * 10) / 10;
+        const ty = Math.round((box.y0 + rng() * (box.y1 - box.y0)) * 10) / 10;
+        const distSpawn = Math.hypot(tx - playerSpawn.x, ty - playerSpawn.y);
+        if (distSpawn < minSpawnDist || distSpawn > maxSpawnDist) continue;
+        if (isInsideAnyRoom(tx, ty, 0.9)) continue;
+        if (!opts?.allowInsideLobby && isInsideGrandLobby(tx, ty, 0.6)) continue;
+        if (isInsideSoccerPitch(tx, ty, 1.4)) continue;
+        if (collidesWithSolids(tx, ty, clearance)) continue;
+        if (isNearAnyDoor(tx, ty, doorMargin)) continue;
+        if (isTooCloseToPlaced(tx, ty, minItemSpacing)) continue;
+        return { x: tx, y: ty, label: box.label };
+      }
+      return null;
+    };
+
+    const findSafeSpot = (baseX: number, baseY: number, clearance: number): { x: number; y: number } => {
+      if (!collidesWithSolids(baseX, baseY, clearance) && !isInsideSoccerPitch(baseX, baseY, 1.2)) {
+        return { x: Math.round(baseX * 10) / 10, y: Math.round(baseY * 10) / 10 };
+      }
+      for (let r = 1.0; r <= 12.0; r += 1.0) {
+        for (let a = 0; a < 16; a++) {
+          const ang = (a / 16) * Math.PI * 2;
+          const tx = Math.round(Math.max(5, Math.min(mapWidthMeters - 5, baseX + Math.cos(ang) * r)) * 10) / 10;
+          const ty = Math.round(Math.max(5, Math.min(mapHeightMeters - 5, baseY + Math.sin(ang) * r)) * 10) / 10;
+          if (
+            !collidesWithSolids(tx, ty, clearance) &&
+            !isInsideSoccerPitch(tx, ty, 1.2) &&
+            !isNearAnyDoor(tx, ty, 2.8)
+          ) {
+            return { x: tx, y: ty };
+          }
+        }
+      }
+      return { x: Math.round(baseX * 10) / 10, y: Math.round(baseY * 10) / 10 };
+    };
+
+    // 7. 10대 시대 전시관(Zone 1~10) 각각에 해당 시대의 역사 오브젝트 15종(총 150종) 무작위 배치!
     for (const eh of builtEraHalls) {
       const zoneNum = eh.room.eraZoneNumber!;
-      const zoneObjects = shuffleArray(ERA_ZONE_OBJECTS[zoneNum] || []);
-      const zoneContainers = shuffleArray(eh.room.furniture.filter((f) => f.isContainer));
-      const zoneSafeSpots = shuffleArray(
-        eh.floorSpots.filter((s) => !collidesWithSolids(s.x, s.y, 0.85))
+      const zoneObjects = shuffleArray(ERA_ZONE_OBJECTS[zoneNum] || [], rng);
+      const zoneContainers = shuffleArray(
+        eh.room.furniture.filter((f) => f.isContainer),
+        rng
       );
 
-      // 9개는 해당 시대 전시관의 가구 컨테이너 내부에 은닉
+      // 9개는 해당 시대 전시관의 무작위 가구 컨테이너 내부에 은닉
       const containerCount = Math.min(zoneContainers.length, 9, zoneObjects.length);
       for (let i = 0; i < containerCount; i++) {
         const obj = zoneObjects[i];
@@ -1992,18 +2470,15 @@ export class SpawnStageObjectsUseCase {
         };
       }
 
-      // 나머지 6개는 해당 시대 전시관 바닥에 배치 (절반은 황금·비취·호박 광맥 채굴 블록, 절반은 은닉 메달리온)
-      const relicOreVariants: BlockVariant[] = ['GOLD_ORE', 'JADE_VEIN', 'AMBER_FOSSIL'];
+      // 나머지 6개는 이동된 전시관 내부의 매 게임 무작위 바닥 좌표에 배치 (절반은 채굴 광맥, 절반은 은닉 메달리온)
+      const relicOreVariants: BlockVariant[] = shuffleArray(
+        ['GOLD_ORE', 'JADE_VEIN', 'AMBER_FOSSIL'] as BlockVariant[],
+        rng
+      );
       const remainingObjects = zoneObjects.slice(containerCount);
       for (let j = 0; j < remainingObjects.length; j++) {
         const obj = remainingObjects[j];
-        const spot = zoneSafeSpots[j % zoneSafeSpots.length] || {
-          roomId: eh.room.id,
-          roomName: eh.room.name,
-          hidingSpotName: `${eh.room.shortLabel} 중앙 홀 바닥`,
-          x: eh.room.x + eh.room.w / 2,
-          y: eh.room.y + eh.room.h / 2,
-        };
+        const pt = sampleSafePointInRoom(eh.room, 1.0, 2.1, eh.floorSpots);
         const encaseInOre = j < 3;
         const relicVariant = relicOreVariants[j % relicOreVariants.length];
 
@@ -2011,13 +2486,13 @@ export class SpawnStageObjectsUseCase {
           id: obj.objectId,
           type: 'HISTORICAL_OBJECT',
           name: obj.nameKo,
-          position: new Coordinate2D(spot.x, spot.y),
+          position: new Coordinate2D(pt.x, pt.y),
           data: obj,
           isCollected: false,
           interactionDistanceMeters: 2.35,
-          roomId: spot.roomId,
-          roomName: spot.roomName,
-          hidingSpotName: spot.hidingSpotName,
+          roomId: eh.room.id,
+          roomName: eh.room.name,
+          hidingSpotName: `${eh.room.shortLabel} 내부 무작위 은닉처 #${j + 1}`,
           isDiscovered: encaseInOre,
           blockEncased: encaseInOre
             ? { hp: 3, maxHp: 3, variant: relicVariant }
@@ -2025,22 +2500,7 @@ export class SpawnStageObjectsUseCase {
         });
       }
 
-      // 각 시대 전시관마다 다양한 원목 벌목·광맥 채굴·고대 토기·공명 수정 발굴 노드 5~6개 추가 배치!
-      const allDoors = eh.room.doors;
-      const isSafeFieldNode = (nx: number, ny: number): boolean => {
-        if (collidesWithSolids(nx, ny, 0.9)) return false;
-        for (const d of allDoors) {
-          const dcx = d.x + d.w * 0.5;
-          const dcy = d.y + d.h * 0.5;
-          if (Math.hypot(nx - dcx, ny - dcy) < 3.2) return false;
-        }
-        for (const p of placedObjects) {
-          if (Math.hypot(nx - p.position.x, ny - p.position.y) < 1.65) return false;
-        }
-        return true;
-      };
-
-      const validExcavSpots = eh.excavationSpots.filter((s) => isSafeFieldNode(s.x, s.y));
+      // 각 시대 전시관마다 원목 벌목·광맥 채굴·고대 토기·공명 수정 발굴 노드 5개를 무작위 위치에 배치!
       const timberNames = [
         '단단한 참나무 심재 기둥',
         '곧은 소나무 육송 장대',
@@ -2060,57 +2520,51 @@ export class SpawnStageObjectsUseCase {
         '적철·자철 합금 자석편',
       ];
 
-      const hallNodePlans: Array<{
-        variant: BlockVariant;
-        hp: number;
-        matRole?: 'ROD' | 'CORD' | 'MAGNET';
-        matName?: string;
-        matHint?: string;
-      }> = [
-        {
-          variant: zoneNum % 2 === 1 ? 'ANCIENT_TIMBER' : 'BIRCH_TIMBER',
-          hp: 2,
-          matRole: 'ROD',
-          matName: timberNames[(zoneNum - 1) % timberNames.length],
-          matHint: '수장고 원목 기둥을 벌목해 얻은 곧고 단단한 나무 지지대',
-        },
-        {
-          variant: 'SEALED_URN',
-          hp: 1,
-        },
-        {
-          variant: zoneNum % 2 === 1 ? 'IRON_MAGNETITE' : 'AMBER_FOSSIL',
-          hp: 3,
-          ...(zoneNum % 3 === 0
-            ? {
-                matRole: zoneNum % 2 === 1 ? 'MAGNET' : 'CORD',
-                matName:
-                  zoneNum % 2 === 1
-                    ? magnetNames[zoneNum % magnetNames.length]
-                    : cordNames[zoneNum % cordNames.length],
-                matHint: '시대 전시관 광맥·화석층을 채굴하여 얻은 귀한 공작 재료',
-              }
-            : {}),
-        },
-        {
-          variant:
-            zoneNum % 2 === 1
+      const hallNodePlans = shuffleArray(
+        [
+          {
+            variant: (zoneNum % 2 === 1 ? 'ANCIENT_TIMBER' : 'BIRCH_TIMBER') as BlockVariant,
+            hp: 2,
+            matRole: 'ROD' as const,
+            matName: timberNames[(zoneNum - 1) % timberNames.length],
+            matHint: '수장고 원목 기둥을 벌목해 얻은 곧고 단단한 나무 지지대',
+          },
+          {
+            variant: 'SEALED_URN' as BlockVariant,
+            hp: 1,
+          },
+          {
+            variant: (zoneNum % 2 === 1 ? 'IRON_MAGNETITE' : 'AMBER_FOSSIL') as BlockVariant,
+            hp: 3,
+            ...(zoneNum % 3 === 0
+              ? {
+                  matRole: (zoneNum % 2 === 1 ? 'MAGNET' : 'CORD') as 'MAGNET' | 'CORD',
+                  matName:
+                    zoneNum % 2 === 1
+                      ? magnetNames[zoneNum % magnetNames.length]
+                      : cordNames[zoneNum % cordNames.length],
+                  matHint: '시대 전시관 광맥·화석층을 채굴하여 얻은 귀한 공작 재료',
+                }
+              : {}),
+          },
+          {
+            variant: (zoneNum % 2 === 1
               ? 'CRYSTAL_BEACON'
               : zoneNum % 4 === 0
               ? 'OBSIDIAN_CRUST'
-              : 'JADE_VEIN',
-          hp: zoneNum % 4 === 0 ? 4 : 3,
-        },
-        {
-          variant: zoneNum % 3 === 1 ? 'WOOD_CRATE' : 'STONE',
-          hp: 2,
-        },
-      ];
+              : 'JADE_VEIN') as BlockVariant,
+            hp: zoneNum % 4 === 0 ? 4 : 3,
+          },
+          {
+            variant: (zoneNum % 3 === 1 ? 'WOOD_CRATE' : 'STONE') as BlockVariant,
+            hp: 2,
+          },
+        ],
+        rng
+      );
 
       hallNodePlans.forEach((plan, pIdx) => {
-        const spot = validExcavSpots[pIdx];
-        if (!spot) return;
-        if (!isSafeFieldNode(spot.x, spot.y)) return;
+        const pt = sampleSafePointInRoom(eh.room, 1.05, 2.0, eh.excavationSpots);
 
         if (plan.matRole && plan.matName) {
           const matId = `${stageId}_Z${zoneNum}_MINE_MAT_${pIdx + 1}`;
@@ -2125,13 +2579,13 @@ export class SpawnStageObjectsUseCase {
             id: matId,
             type: 'CRAFTING_MATERIAL',
             name: matData.name,
-            position: new Coordinate2D(spot.x, spot.y),
+            position: new Coordinate2D(pt.x, pt.y),
             data: matData,
             isCollected: false,
             interactionDistanceMeters: 2.4,
-            roomId: spot.roomId,
-            roomName: spot.roomName,
-            hidingSpotName: spot.hidingSpotName,
+            roomId: eh.room.id,
+            roomName: eh.room.name,
+            hidingSpotName: `${eh.room.shortLabel} 발굴 지점 #${pIdx + 1}`,
             isDiscovered: true,
             blockEncased: { hp: plan.hp, maxHp: plan.hp, variant: plan.variant },
           });
@@ -2140,12 +2594,12 @@ export class SpawnStageObjectsUseCase {
             id: `${stageId}_Z${zoneNum}_EXCAV_${pIdx + 1}`,
             type: 'MINEABLE_RUBBLE',
             name: getBlockDisplayName(plan.variant),
-            position: new Coordinate2D(spot.x, spot.y),
+            position: new Coordinate2D(pt.x, pt.y),
             isCollected: false,
             interactionDistanceMeters: 2.4,
-            roomId: spot.roomId,
-            roomName: spot.roomName,
-            hidingSpotName: spot.hidingSpotName,
+            roomId: eh.room.id,
+            roomName: eh.room.name,
+            hidingSpotName: `${eh.room.shortLabel} 발굴 지점 #${pIdx + 1}`,
             isDiscovered: true,
             blockEncased: { hp: plan.hp, maxHp: plan.hp, variant: plan.variant },
           });
@@ -2153,7 +2607,7 @@ export class SpawnStageObjectsUseCase {
       });
     }
 
-    // 8. 중앙 성소·대광장·회랑에 조합법 도면 및 다수의 공작 재료(지지대·결속끈·자석) 여유 있게 배치
+    // 8. 중앙 성소·대광장·회랑에 조합법 도면 및 다수의 공작 재료(지지대·결속끈·자석) 무작위 컨테이너 배치
     const recipeScrollData: RecipeScrollData = {
       recipeId: `RECIPE_${stageId}`,
       name: recipeScrollName,
@@ -2169,7 +2623,8 @@ export class SpawnStageObjectsUseCase {
         ...coreLibraryRoom.furniture,
         ...coreAltarRoom.furniture,
         ...corridorFurniture,
-      ].filter((f) => f.isContainer && !f.hiddenPayload)
+      ].filter((f) => f.isContainer && !f.hiddenPayload),
+      rng
     );
 
     const containerPayloads: Array<{
@@ -2305,7 +2760,7 @@ export class SpawnStageObjectsUseCase {
       });
     }
 
-    // 9-A. 비밀 단축 통로 균열 벽돌 8곳 등록 (곡괭이로 채굴 시 obstacles에서 실시간 제거되어 지름길 개통!)
+    // 9-A. 비밀 단축 통로 균열 벽돌 등록 (곡괭이로 채굴 시 obstacles에서 실시간 제거되어 지름길 개통!)
     for (const sb of shortcutBrickSpecs) {
       placedObjects.push({
         id: sb.id,
@@ -2323,20 +2778,122 @@ export class SpawnStageObjectsUseCase {
       });
     }
 
-    // 9-B. 대회랑 및 중앙 코어 구역의 다채로운 채굴·벌목·발굴 블록 배치
-    const coreAndCorridorSpots: Array<
-      HidingSpotSpec & {
-        mat?: CraftingMaterial;
-        variant: BlockVariant;
-        hp?: number;
+    // 9-B. 코어 방(동적 위치) + 중앙 대광장 + 열린 대회랑 전역의 채굴·벌목·발굴 블록 무작위 배치
+    type BoxSpec = { x0: number; y0: number; x1: number; y1: number; label: string };
+
+    const lobbyNWBox: BoxSpec = { x0: 102.0, y0: 66.0, x1: 115.5, y1: 77.5, label: '중앙 대광장 북서 구획' };
+    const lobbyNEBox: BoxSpec = { x0: 126.5, y0: 66.0, x1: 140.0, y1: 77.5, label: '중앙 대광장 북동 구획' };
+    const lobbySWBox: BoxSpec = { x0: 102.0, y0: 84.5, x1: 115.5, y1: 96.5, label: '중앙 대광장 남서 구획' };
+    const lobbySEBox: BoxSpec = { x0: 126.5, y0: 84.5, x1: 140.0, y1: 96.5, label: '중앙 대광장 남동 구획' };
+    const lobbyAllBoxes: BoxSpec[] = [lobbyNWBox, lobbyNEBox, lobbySWBox, lobbySEBox];
+
+    // 모든 15개 방 슬롯 외곽에 항시 개방되어 100% 도달 가능한 사분면별 회랑 구역
+    const nwCorridorBoxes: BoxSpec[] = [
+      { x0: 8.0, y0: 51.0, x1: 96.0, y1: 56.0, label: '북서 시대 통합 대회랑' },
+      { x0: 91.2, y0: 10.0, x1: 95.8, y1: 45.0, label: '북서 중앙 종단 회랑' },
+      { x0: 43.2, y0: 64.0, x1: 47.8, y1: 98.0, label: '서측 외곽 종단 갤러리' },
+      { x0: 91.2, y0: 64.0, x1: 95.8, y1: 98.0, label: '서측 내곽 종단 회랑' },
+    ];
+    const neCorridorBoxes: BoxSpec[] = [
+      { x0: 146.0, y0: 51.0, x1: 232.0, y1: 56.0, label: '북동 시대 통합 대회랑' },
+      { x0: 146.2, y0: 10.0, x1: 150.2, y1: 45.0, label: '북동 중앙 종단 회랑' },
+      { x0: 194.2, y0: 10.0, x1: 198.2, y1: 45.0, label: '북동 외곽 종단 갤러리' },
+      { x0: 146.2, y0: 64.0, x1: 150.2, y1: 98.0, label: '동측 내곽 종단 회랑' },
+      { x0: 194.2, y0: 64.0, x1: 198.2, y1: 95.0, label: '동측 외곽 종단 갤러리' },
+    ];
+    const swCorridorBoxes: BoxSpec[] = [
+      { x0: 8.0, y0: 106.0, x1: 96.0, y1: 111.0, label: '남서 시대 통합 대회랑' },
+      { x0: 38.8, y0: 118.0, x1: 41.2, y1: 158.0, label: '남서 외곽 종단 회랑' },
+      { x0: 78.8, y0: 118.0, x1: 81.2, y1: 158.0, label: '남서 중곽 종단 회랑' },
+    ];
+    const seCorridorBoxes: BoxSpec[] = [
+      { x0: 146.0, y0: 106.0, x1: 207.0, y1: 111.0, label: '남동 시대 통합 대회랑' },
+      { x0: 118.8, y0: 118.0, x1: 121.2, y1: 158.0, label: '남중앙 종단 회랑' },
+      { x0: 158.8, y0: 118.0, x1: 161.2, y1: 158.0, label: '남동 중곽 종단 회랑' },
+    ];
+    const centerAvenueBoxes: BoxSpec[] = [
+      { x0: 98.0, y0: 51.0, x1: 144.0, y1: 56.0, label: '북중앙 시대 통합 대회랑' },
+      { x0: 98.0, y0: 106.0, x1: 144.0, y1: 111.0, label: '남중앙 시대 통합 대회랑' },
+    ];
+
+    const wideCorridorBoxes: BoxSpec[] = [
+      nwCorridorBoxes[0],
+      nwCorridorBoxes[1],
+      nwCorridorBoxes[2],
+      nwCorridorBoxes[3],
+      neCorridorBoxes[0],
+      neCorridorBoxes[1],
+      neCorridorBoxes[2],
+      neCorridorBoxes[3],
+      neCorridorBoxes[4],
+      swCorridorBoxes[0],
+      seCorridorBoxes[0],
+      ...centerAvenueBoxes,
+    ];
+    const allOpenCorridorBoxes: BoxSpec[] = [
+      ...nwCorridorBoxes,
+      ...neCorridorBoxes,
+      ...swCorridorBoxes,
+      ...seCorridorBoxes,
+      ...centerAvenueBoxes,
+    ];
+
+    const addMineBlock = (spec: {
+      id: string;
+      roomId: string;
+      roomName: string;
+      hidingSpotName: string;
+      x: number;
+      y: number;
+      variant: BlockVariant;
+      hp: number;
+      mat?: CraftingMaterial;
+    }) => {
+      if (spec.mat) {
+        placedObjects.push({
+          id: spec.mat.materialId,
+          type: 'CRAFTING_MATERIAL',
+          name: spec.mat.name,
+          position: new Coordinate2D(spec.x, spec.y),
+          data: spec.mat,
+          isCollected: false,
+          interactionDistanceMeters: 2.35,
+          roomId: spec.roomId,
+          roomName: spec.roomName,
+          hidingSpotName: spec.hidingSpotName,
+          isDiscovered: true,
+          blockEncased: { hp: spec.hp, maxHp: spec.hp, variant: spec.variant },
+        });
+      } else {
+        placedObjects.push({
+          id: spec.id,
+          type: 'MINEABLE_RUBBLE',
+          name: getBlockDisplayName(spec.variant),
+          position: new Coordinate2D(spec.x, spec.y),
+          isCollected: false,
+          interactionDistanceMeters: 2.35,
+          roomId: spec.roomId,
+          roomName: spec.roomName,
+          hidingSpotName: spec.hidingSpotName,
+          isDiscovered: true,
+          blockEncased: { hp: spec.hp, maxHp: spec.hp, variant: spec.variant },
+        });
       }
-    > = [
+    };
+
+    // 9-B1. 이동된 코어 성소 3개(공작소·도서관·대제단홀) 내부 채굴·공작 재료 블록 무작위 배치
+    const coreRoomBlockPlans: Array<{
+      room: SchoolRoom;
+      label: string;
+      variant: BlockVariant;
+      hp: number;
+      mat?: CraftingMaterial;
+    }> = [
       {
-        roomId: 'ROOM_CORE_WORKSHOP',
-        roomName: '제07관 · 중앙 과학 실험 & 도구 공작소',
-        hidingSpotName: '공작소 서남쪽 목재 보관 구획',
-        x: 56.0,
-        y: 88.0,
+        room: coreWorkshopRoom,
+        label: '공작소 목재 보관 구획',
+        variant: 'WOOD_CRATE',
+        hp: 2,
         mat: {
           materialId: `${stageId}_MAT_BLOCK_ROD_1`,
           name: '공작소 곧은 물푸레나무 봉',
@@ -2344,15 +2901,12 @@ export class SpawnStageObjectsUseCase {
           type: 'ROD',
           collected: false,
         },
-        variant: 'WOOD_CRATE',
-        hp: 2,
       },
       {
-        roomId: 'ROOM_CORE_WORKSHOP',
-        roomName: '제07관 · 중앙 과학 실험 & 도구 공작소',
-        hidingSpotName: '공작소 서북쪽 참나무 원목 기둥터',
-        x: 56.2,
-        y: 72.5,
+        room: coreWorkshopRoom,
+        label: '공작소 참나무 원목 기둥터',
+        variant: 'ANCIENT_TIMBER',
+        hp: 2,
         mat: {
           materialId: `${stageId}_MAT_BLOCK_TIMBER_WS`,
           name: '공작소 건조 참나무 원목봉',
@@ -2360,15 +2914,12 @@ export class SpawnStageObjectsUseCase {
           type: 'ROD',
           collected: false,
         },
-        variant: 'ANCIENT_TIMBER',
-        hp: 2,
       },
       {
-        roomId: 'ROOM_CORE_WORKSHOP',
-        roomName: '제07관 · 중앙 과학 실험 & 도구 공작소',
-        hidingSpotName: '공작소 동북쪽 광석 보관 구획',
-        x: 83.5,
-        y: 72.0,
+        room: coreWorkshopRoom,
+        label: '공작소 광석 보관 구획',
+        variant: 'OBSIDIAN_CRUST',
+        hp: 4,
         mat: {
           materialId: `${stageId}_MAT_BLOCK_MAGNET_1`,
           name: '고순도 흑요 자철석 원석',
@@ -2376,15 +2927,12 @@ export class SpawnStageObjectsUseCase {
           type: 'MAGNET',
           collected: false,
         },
-        variant: 'OBSIDIAN_CRUST',
-        hp: 4,
       },
       {
-        roomId: 'ROOM_CORE_WORKSHOP',
-        roomName: '제07관 · 중앙 과학 실험 & 도구 공작소',
-        hidingSpotName: '공작소 남동쪽 자철 광맥 표본',
-        x: 84.0,
-        y: 88.5,
+        room: coreWorkshopRoom,
+        label: '공작소 자철 광맥 표본',
+        variant: 'IRON_MAGNETITE',
+        hp: 3,
         mat: {
           materialId: `${stageId}_MAT_BLOCK_MAGNET_WS2`,
           name: '제련소 적철·자철석 코어',
@@ -2392,15 +2940,12 @@ export class SpawnStageObjectsUseCase {
           type: 'MAGNET',
           collected: false,
         },
-        variant: 'IRON_MAGNETITE',
-        hp: 3,
       },
       {
-        roomId: 'ROOM_CORE_LIBRARY',
-        roomName: '제08관 · 중앙 서고 황실 심층 도서관',
-        hidingSpotName: '심층 도서관 동북쪽 서고 틈',
-        x: 183.0,
-        y: 71.0,
+        room: coreLibraryRoom,
+        label: '심층 도서관 서고 틈',
+        variant: 'WOOD_CRATE',
+        hp: 2,
         mat: {
           materialId: `${stageId}_MAT_BLOCK_CORD_1`,
           name: '고서 제본용 비단 결속줄',
@@ -2408,15 +2953,12 @@ export class SpawnStageObjectsUseCase {
           type: 'CORD',
           collected: false,
         },
-        variant: 'WOOD_CRATE',
-        hp: 2,
       },
       {
-        roomId: 'ROOM_CORE_LIBRARY',
-        roomName: '제08관 · 중앙 서고 황실 심층 도서관',
-        hidingSpotName: '심층 도서관 중앙 호박 화석 표본석',
-        x: 168.5,
-        y: 80.5,
+        room: coreLibraryRoom,
+        label: '심층 도서관 호박 화석 표본석',
+        variant: 'AMBER_FOSSIL',
+        hp: 3,
         mat: {
           materialId: `${stageId}_MAT_BLOCK_AMBER_CORD`,
           name: '호박 화석 고대 삼베 섬유줄',
@@ -2424,51 +2966,59 @@ export class SpawnStageObjectsUseCase {
           type: 'CORD',
           collected: false,
         },
-        variant: 'AMBER_FOSSIL',
-        hp: 3,
       },
       {
-        roomId: 'ROOM_CORE_LIBRARY',
-        roomName: '제08관 · 중앙 서고 황실 심층 도서관',
-        hidingSpotName: '심층 도서관 서북 열람석 옆 공명석',
-        x: 156.5,
-        y: 66.0,
+        room: coreLibraryRoom,
+        label: '심층 도서관 열람석 공명석',
         variant: 'CRYSTAL_BEACON',
         hp: 3,
       },
       {
-        roomId: 'ROOM_CORE_ALTAR',
-        roomName: '제03관 · 중앙 성소 10시대 통합 대제단홀',
-        hidingSpotName: '통합 대제단홀 서편 비취 광맥',
-        x: 103.5,
-        y: 26.0,
+        room: coreAltarRoom,
+        label: '통합 대제단홀 비취 광맥 #1',
         variant: 'JADE_VEIN',
         hp: 3,
       },
       {
-        roomId: 'ROOM_CORE_ALTAR',
-        roomName: '제03관 · 중앙 성소 10시대 통합 대제단홀',
-        hidingSpotName: '통합 대제단홀 동편 비취 광맥',
-        x: 138.5,
-        y: 26.0,
+        room: coreAltarRoom,
+        label: '통합 대제단홀 비취 광맥 #2',
         variant: 'JADE_VEIN',
         hp: 3,
       },
       {
-        roomId: 'ROOM_CORE_ALTAR',
-        roomName: '제03관 · 중앙 성소 10시대 통합 대제단홀',
-        hidingSpotName: '통합 대제단홀 남동쪽 제례 토기',
-        x: 136.0,
-        y: 34.5,
+        room: coreAltarRoom,
+        label: '통합 대제단홀 제례 토기',
         variant: 'SEALED_URN',
         hp: 1,
       },
+    ];
+
+    coreRoomBlockPlans.forEach((plan, idx) => {
+      const pt = sampleSafePointInRoom(plan.room, 1.0, 2.2);
+      addMineBlock({
+        id: `${stageId}_CORE_RUBBLE_${idx + 1}`,
+        roomId: plan.room.id,
+        roomName: plan.room.name,
+        hidingSpotName: plan.label,
+        x: pt.x,
+        y: pt.y,
+        variant: plan.variant,
+        hp: plan.hp,
+        mat: plan.mat,
+      });
+    });
+
+    // 9-B2. 중앙 대광장 무작위 채굴 블록 4개
+    const lobbyBlockPlans: Array<{
+      label: string;
+      variant: BlockVariant;
+      hp: number;
+      mat?: CraftingMaterial;
+    }> = [
       {
-        roomId: 'GRAND_LOBBY',
-        roomName: '황실 수장고 중앙 대광장',
-        hidingSpotName: '중앙 대광장 남서쪽 고목 기둥터',
-        x: 104.5,
-        y: 96.5,
+        label: '중앙 대광장 고목 기둥터',
+        variant: 'ANCIENT_TIMBER',
+        hp: 2,
         mat: {
           materialId: `${stageId}_MAT_BLOCK_ROD_2`,
           name: '수장고 고목 기둥 장대',
@@ -2476,15 +3026,11 @@ export class SpawnStageObjectsUseCase {
           type: 'ROD',
           collected: false,
         },
-        variant: 'ANCIENT_TIMBER',
-        hp: 2,
       },
       {
-        roomId: 'GRAND_LOBBY',
-        roomName: '황실 수장고 중앙 대광장',
-        hidingSpotName: '중앙 대광장 남동쪽 자작나무 원목터',
-        x: 137.5,
-        y: 96.5,
+        label: '중앙 대광장 자작나무 원목터',
+        variant: 'BIRCH_TIMBER',
+        hp: 2,
         mat: {
           materialId: `${stageId}_MAT_BLOCK_BIRCH_LOBBY`,
           name: '대광장 자작나무 통나무 장대',
@@ -2492,221 +3038,236 @@ export class SpawnStageObjectsUseCase {
           type: 'ROD',
           collected: false,
         },
-        variant: 'BIRCH_TIMBER',
-        hp: 2,
       },
       {
-        roomId: 'GRAND_LOBBY',
-        roomName: '황실 수장고 중앙 대광장',
-        hidingSpotName: '중앙 대광장 북서 공명 수정석',
-        x: 112.0,
-        y: 65.5,
+        label: '중앙 대광장 공명 수정석',
         variant: 'CRYSTAL_BEACON',
         hp: 3,
       },
       {
-        roomId: 'GRAND_LOBBY',
-        roomName: '황실 수장고 중앙 대광장',
-        hidingSpotName: '중앙 대광장 북동 발굴 토기',
-        x: 130.0,
-        y: 65.5,
-        variant: 'SEALED_URN',
-        hp: 1,
-      },
-      // 비밀 숙이기 보물고(북측) 내부 보상 광맥·수정
-      {
-        roomId: 'GRAND_LOBBY',
-        roomName: '황실 수장고 중앙 대광장 · 비밀 숙이기 보물고',
-        hidingSpotName: '북측 비밀 숙이기 보물고 황금 광맥',
-        x: 119.4,
-        y: 64.6,
-        variant: 'GOLD_ORE',
-        hp: 3,
-      },
-      {
-        roomId: 'GRAND_LOBBY',
-        roomName: '황실 수장고 중앙 대광장 · 비밀 숙이기 보물고',
-        hidingSpotName: '북측 비밀 숙이기 보물고 공명 수정',
-        x: 122.6,
-        y: 64.6,
-        variant: 'CRYSTAL_BEACON',
-        hp: 3,
-      },
-      // 비밀 숙이기 발굴실(남측) 내부 보상 광맥·토기
-      {
-        roomId: 'GRAND_LOBBY',
-        roomName: '황실 수장고 중앙 대광장 · 비밀 숙이기 발굴실',
-        hidingSpotName: '남측 비밀 숙이기 발굴실 비취 광맥',
-        x: 119.5,
-        y: 96.6,
-        variant: 'JADE_VEIN',
-        hp: 3,
-      },
-      {
-        roomId: 'GRAND_LOBBY',
-        roomName: '황실 수장고 중앙 대광장 · 비밀 숙이기 발굴실',
-        hidingSpotName: '남측 비밀 숙이기 발굴실 호박 화석',
-        x: 122.5,
-        y: 96.6,
-        variant: 'AMBER_FOSSIL',
-        hp: 3,
-      },
-      {
-        roomId: 'GRAND_LOBBY',
-        roomName: '황실 수장고 중앙 대광장 · 비밀 숙이기 발굴실',
-        hidingSpotName: '남측 비밀 숙이기 발굴실 고대 토기',
-        x: 121.0,
-        y: 95.1,
-        variant: 'SEALED_URN',
-        hp: 1,
-      },
-      {
-        roomId: 'CORRIDOR',
-        roomName: '북측 시대 통합 대회랑',
-        hidingSpotName: '북측 대회랑 서편 교차로 자철 광맥',
-        x: 94.0,
-        y: 54.0,
-        variant: 'IRON_MAGNETITE',
-        hp: 3,
-      },
-      {
-        roomId: 'CORRIDOR',
-        roomName: '북측 시대 통합 대회랑',
-        hidingSpotName: '북측 대회랑 동편 교차로 흑요석',
-        x: 146.0,
-        y: 54.0,
-        variant: 'OBSIDIAN_CRUST',
-        hp: 4,
-      },
-      {
-        roomId: 'CORRIDOR',
-        roomName: '북측 시대 통합 대회랑',
-        hidingSpotName: '북서 회랑 고목 원목 더미',
-        x: 41.5,
-        y: 53.5,
-        variant: 'ANCIENT_TIMBER',
-        hp: 2,
-      },
-      {
-        roomId: 'CORRIDOR',
-        roomName: '북측 시대 통합 대회랑',
-        hidingSpotName: '북동 회랑 호박 화석암',
-        x: 196.0,
-        y: 53.5,
-        variant: 'AMBER_FOSSIL',
-        hp: 3,
-      },
-      {
-        roomId: 'CORRIDOR',
-        roomName: '남서측 시대 통합 대회랑',
-        hidingSpotName: '남서 대회랑 교차로 흑요석',
-        x: 94.0,
-        y: 108.0,
-        variant: 'OBSIDIAN_CRUST',
-        hp: 4,
-      },
-      {
-        roomId: 'CORRIDOR',
-        roomName: '남서측 시대 통합 대회랑',
-        hidingSpotName: '남서 대회랑 비취 옥광맥',
-        x: 56.0,
-        y: 107.5,
-        variant: 'JADE_VEIN',
-        hp: 3,
-      },
-      {
-        roomId: 'CORRIDOR',
-        roomName: '남서측 시대 통합 대회랑',
-        hidingSpotName: '남서 종단 갤러리 고대 토기',
-        x: 45.5,
-        y: 128.0,
-        variant: 'SEALED_URN',
-        hp: 1,
-      },
-      {
-        roomId: 'CORRIDOR',
-        roomName: '남동측 시대 통합 대회랑',
-        hidingSpotName: '남동 대회랑 교차로 공명 수정',
-        x: 147.0,
-        y: 108.0,
-        variant: 'CRYSTAL_BEACON',
-        hp: 3,
-      },
-      {
-        roomId: 'CORRIDOR',
-        roomName: '남동측 시대 통합 대회랑',
-        hidingSpotName: '남동 대회랑 자작나무 원목',
-        x: 194.5,
-        y: 107.5,
-        variant: 'BIRCH_TIMBER',
-        hp: 2,
-      },
-      {
-        roomId: 'CORRIDOR',
-        roomName: '남동측 시대 통합 대회랑',
-        hidingSpotName: '남동 종단 회랑 고대 토기',
-        x: 146.5,
-        y: 132.0,
-        variant: 'SEALED_URN',
-        hp: 1,
-      },
-      {
-        roomId: 'CORRIDOR',
-        roomName: '봉인 출구실 북측 전정 광장',
-        hidingSpotName: '전정 광장 동측 비취 옥광맥',
-        x: 135.5,
-        y: 124.0,
-        variant: 'JADE_VEIN',
-        hp: 3,
-      },
-      {
-        roomId: 'CORRIDOR',
-        roomName: '봉인 출구실 북측 전정 광장',
-        hidingSpotName: '전정 광장 서측 봉인 토기',
-        x: 106.5,
-        y: 134.0,
+        label: '중앙 대광장 발굴 토기',
         variant: 'SEALED_URN',
         hp: 1,
       },
     ];
 
-    coreAndCorridorSpots.forEach((spot, idx) => {
-      if (collidesWithSolids(spot.x, spot.y, 0.85)) return;
-      const blockHp = spot.hp ?? (spot.mat ? 3 : 2);
-      if (spot.mat) {
-        placedObjects.push({
-          id: spot.mat.materialId,
-          type: 'CRAFTING_MATERIAL',
-          name: spot.mat.name,
-          position: new Coordinate2D(spot.x, spot.y),
-          data: spot.mat,
-          isCollected: false,
-          interactionDistanceMeters: 2.35,
-          roomId: spot.roomId,
-          roomName: spot.roomName,
-          hidingSpotName: spot.hidingSpotName,
-          isDiscovered: true,
-          blockEncased: { hp: blockHp, maxHp: blockHp, variant: spot.variant },
-        });
-      } else {
-        placedObjects.push({
-          id: `${stageId}_RUBBLE_${idx + 1}`,
-          type: 'MINEABLE_RUBBLE',
-          name: getBlockDisplayName(spot.variant),
-          position: new Coordinate2D(spot.x, spot.y),
-          isCollected: false,
-          interactionDistanceMeters: 2.35,
-          roomId: spot.roomId,
-          roomName: spot.roomName,
-          hidingSpotName: spot.hidingSpotName,
-          isDiscovered: true,
-          blockEncased: { hp: blockHp, maxHp: blockHp, variant: spot.variant },
-        });
-      }
+    const shuffledLobbyBoxes = shuffleArray(lobbyAllBoxes, rng);
+    lobbyBlockPlans.forEach((plan, idx) => {
+      const box = shuffledLobbyBoxes[idx % shuffledLobbyBoxes.length];
+      const sampled =
+        sampleSafePointInBoxes([box], 1.0, 2.4, { allowInsideLobby: true, minSpawnDist: 5.5 }) ??
+        sampleSafePointInBoxes(lobbyAllBoxes, 1.0, 2.0, { allowInsideLobby: true, minSpawnDist: 4.5 });
+      if (!sampled) return;
+      addMineBlock({
+        id: `${stageId}_LOBBY_RUBBLE_${idx + 1}`,
+        roomId: 'GRAND_LOBBY',
+        roomName: '황실 수장고 중앙 대광장',
+        hidingSpotName: `${sampled.label} · ${plan.label}`,
+        x: sampled.x,
+        y: sampled.y,
+        variant: plan.variant,
+        hp: plan.hp,
+        mat: plan.mat,
+      });
     });
 
-    // 9-C. 수장고 전역 고대 청동 성화 봉화대(BRAZIER) 12기 배치 — 점화[V] 시 영구 조명 + 결정 획득 + 활력 100% 회복!
-    const brazierSpecs: Array<{
+    // 9-B3. 중앙 대광장 북·남 [비밀 숙이기 보물고·발굴실] 내부 보상 블록 (내부 위치·종류 무작위 셔플)
+    const northAlcoveVariants = shuffleArray(
+      [
+        { variant: 'GOLD_ORE' as BlockVariant, hp: 3, label: '북측 비밀 숙이기 보물고 황금 광맥' },
+        { variant: 'CRYSTAL_BEACON' as BlockVariant, hp: 3, label: '북측 비밀 숙이기 보물고 공명 수정' },
+      ],
+      rng
+    );
+    const northAlcoveCoords = shuffleArray(
+      [
+        { x: Math.round((119.3 + rng() * 0.6) * 10) / 10, y: Math.round((63.8 + rng() * 1.4) * 10) / 10 },
+        { x: Math.round((122.1 + rng() * 0.7) * 10) / 10, y: Math.round((63.8 + rng() * 1.4) * 10) / 10 },
+      ],
+      rng
+    );
+    northAlcoveVariants.forEach((av, idx) => {
+      const pt = northAlcoveCoords[idx];
+      addMineBlock({
+        id: `${stageId}_ALCOVE_N_${idx + 1}`,
+        roomId: 'GRAND_LOBBY',
+        roomName: '황실 수장고 중앙 대광장 · 비밀 숙이기 보물고',
+        hidingSpotName: av.label,
+        x: pt.x,
+        y: pt.y,
+        variant: av.variant,
+        hp: av.hp,
+      });
+    });
+
+    const southAlcoveVariants = shuffleArray(
+      [
+        { variant: 'JADE_VEIN' as BlockVariant, hp: 3, label: '남측 비밀 숙이기 발굴실 비취 광맥' },
+        { variant: 'AMBER_FOSSIL' as BlockVariant, hp: 3, label: '남측 비밀 숙이기 발굴실 호박 화석' },
+        { variant: 'SEALED_URN' as BlockVariant, hp: 1, label: '남측 비밀 숙이기 발굴실 고대 토기' },
+      ],
+      rng
+    );
+    const southAlcoveCoords = shuffleArray(
+      [
+        { x: Math.round((119.3 + rng() * 0.5) * 10) / 10, y: Math.round((96.0 + rng() * 0.9) * 10) / 10 },
+        { x: Math.round((122.2 + rng() * 0.6) * 10) / 10, y: Math.round((96.0 + rng() * 0.9) * 10) / 10 },
+        { x: Math.round((120.7 + rng() * 0.6) * 10) / 10, y: Math.round((94.4 + rng() * 0.7) * 10) / 10 },
+      ],
+      rng
+    );
+    southAlcoveVariants.forEach((av, idx) => {
+      const pt = southAlcoveCoords[idx];
+      addMineBlock({
+        id: `${stageId}_ALCOVE_S_${idx + 1}`,
+        roomId: 'GRAND_LOBBY',
+        roomName: '황실 수장고 중앙 대광장 · 비밀 숙이기 발굴실',
+        hidingSpotName: av.label,
+        x: pt.x,
+        y: pt.y,
+        variant: av.variant,
+        hp: av.hp,
+      });
+    });
+
+    // 9-B4. 대회랑 전역 무작위 채굴·벌목·발굴 블록 12개
+    const corridorRubbleVariants: Array<{ variant: BlockVariant; hp: number }> = shuffleArray(
+      [
+        { variant: 'IRON_MAGNETITE', hp: 3 },
+        { variant: 'OBSIDIAN_CRUST', hp: 4 },
+        { variant: 'ANCIENT_TIMBER', hp: 2 },
+        { variant: 'AMBER_FOSSIL', hp: 3 },
+        { variant: 'OBSIDIAN_CRUST', hp: 4 },
+        { variant: 'JADE_VEIN', hp: 3 },
+        { variant: 'SEALED_URN', hp: 1 },
+        { variant: 'CRYSTAL_BEACON', hp: 3 },
+        { variant: 'BIRCH_TIMBER', hp: 2 },
+        { variant: 'SEALED_URN', hp: 1 },
+        { variant: 'JADE_VEIN', hp: 3 },
+        { variant: 'SEALED_URN', hp: 1 },
+      ],
+      rng
+    );
+
+    const corridorQuadrantCycle: BoxSpec[][] = [
+      nwCorridorBoxes,
+      neCorridorBoxes,
+      swCorridorBoxes,
+      seCorridorBoxes,
+      centerAvenueBoxes,
+    ];
+    corridorRubbleVariants.forEach((rv, idx) => {
+      const preferredBoxes = corridorQuadrantCycle[idx % corridorQuadrantCycle.length];
+      const sampled =
+        sampleSafePointInBoxes(preferredBoxes, 1.0, 2.8) ??
+        sampleSafePointInBoxes(allOpenCorridorBoxes, 0.95, 2.2);
+      if (!sampled) return;
+      addMineBlock({
+        id: `${stageId}_RUBBLE_${idx + 1}`,
+        roomId: 'CORRIDOR',
+        roomName: sampled.label,
+        hidingSpotName: `${sampled.label} · ${getBlockDisplayName(rv.variant)}`,
+        x: sampled.x,
+        y: sampled.y,
+        variant: rv.variant,
+        hp: rv.hp,
+      });
+    });
+
+    // 9-C. 수장고 전역 고대 청동 성화 봉화대(BRAZIER) 12기 무작위 배치 — 점화[V] 시 영구 조명 + 결정 획득 + 활력 100% 회복!
+    const registerBrazier = (id: string, name: string, roomId: string, roomName: string, x: number, y: number) => {
+      const bzBounds: WallSegment = { x: x - 0.42, y: y - 0.42, w: 0.84, h: 0.84 };
+      obstacles.push(bzBounds);
+      placedObjects.push({
+        id,
+        type: 'BRAZIER',
+        name,
+        position: new Coordinate2D(x, y),
+        bounds: bzBounds,
+        isCollected: false,
+        interactionDistanceMeters: 2.35,
+        roomId,
+        roomName,
+        hidingSpotName: `${roomName} · ${name}`,
+        isDiscovered: true,
+      });
+    };
+
+    const lobbyBrazierPlans: Array<{ id: string; name: string; box: BoxSpec }> = [
+      { id: `${stageId}_BRAZIER_LOBBY_NW`, name: '중앙 대광장 북서 성화 봉화대', box: lobbyNWBox },
+      { id: `${stageId}_BRAZIER_LOBBY_NE`, name: '중앙 대광장 북동 성화 봉화대', box: lobbyNEBox },
+      { id: `${stageId}_BRAZIER_LOBBY_SW`, name: '중앙 대광장 남서 성화 봉화대', box: lobbySWBox },
+      { id: `${stageId}_BRAZIER_LOBBY_SE`, name: '중앙 대광장 남동 성화 봉화대', box: lobbySEBox },
+    ];
+    for (const lb of lobbyBrazierPlans) {
+      const pt =
+        sampleSafePointInBoxes([lb.box], 1.05, 2.8, { allowInsideLobby: true, minSpawnDist: 5.2 }) ??
+        findSafeSpot((lb.box.x0 + lb.box.x1) * 0.5, (lb.box.y0 + lb.box.y1) * 0.5, 1.0);
+      registerBrazier(lb.id, lb.name, 'GRAND_LOBBY', '황실 수장고 중앙 대광장', pt.x, pt.y);
+    }
+
+    const coreBrazierPlans: Array<{ id: string; name: string; room: SchoolRoom }> = [
+      { id: `${stageId}_BRAZIER_ALTAR`, name: '통합 대제단홀 중앙 성화대', room: coreAltarRoom },
+      { id: `${stageId}_BRAZIER_WORKSHOP`, name: '과학·공작소 단조 화로대', room: coreWorkshopRoom },
+      { id: `${stageId}_BRAZIER_LIBRARY`, name: '심층 도서관 열람 성화대', room: coreLibraryRoom },
+    ];
+    for (const cb of coreBrazierPlans) {
+      const pt = sampleSafePointInRoom(cb.room, 1.05, 2.4);
+      registerBrazier(cb.id, cb.name, cb.room.id, cb.room.name, pt.x, pt.y);
+    }
+
+    const corrBrazierPlans: Array<{ id: string; name: string; boxes: BoxSpec[] }> = [
+      { id: `${stageId}_BRAZIER_NORTH_W`, name: '북서 대회랑 교차로 청동 화로', boxes: nwCorridorBoxes },
+      { id: `${stageId}_BRAZIER_NORTH_E`, name: '북동 대회랑 교차로 청동 화로', boxes: neCorridorBoxes },
+      { id: `${stageId}_BRAZIER_SOUTH_W`, name: '남서 대회랑 교차로 청동 화로', boxes: swCorridorBoxes },
+      { id: `${stageId}_BRAZIER_SOUTH_E`, name: '남동 대회랑 교차로 청동 화로', boxes: seCorridorBoxes },
+      { id: `${stageId}_BRAZIER_FORECOURT`, name: '중앙 수호 대회랑 봉화대', boxes: centerAvenueBoxes },
+    ];
+    for (const cb of corrBrazierPlans) {
+      const sampled =
+        sampleSafePointInBoxes(cb.boxes, 1.05, 3.4) ??
+        sampleSafePointInBoxes(wideCorridorBoxes, 1.0, 2.8);
+      if (!sampled) continue;
+      registerBrazier(cb.id, cb.name, 'CORRIDOR', sampled.label, sampled.x, sampled.y);
+    }
+
+    // 9-D. 점프(Space) 게임플레이 특화 요소 무작위 배치 — 지면 가시 함정, 공중 은닉함, 천장 공명 풍경 룬!
+    const spikeZones: Array<{ id: string; name: string; boxes: BoxSpec[] }> = [
+      { id: `${stageId}_SPIKE_01`, name: '북서 회랑 흑요석 바닥 가시', boxes: [nwCorridorBoxes[0]] },
+      { id: `${stageId}_SPIKE_02`, name: '북동 회랑 흑요석 바닥 가시', boxes: [neCorridorBoxes[0]] },
+      { id: `${stageId}_SPIKE_03`, name: '남서 대회랑 함정 발판', boxes: [swCorridorBoxes[0]] },
+      { id: `${stageId}_SPIKE_04`, name: '남동 대회랑 함정 발판', boxes: [seCorridorBoxes[0]] },
+      { id: `${stageId}_SPIKE_05`, name: '북중앙 대회랑 방어 가시', boxes: [centerAvenueBoxes[0]] },
+      { id: `${stageId}_SPIKE_06`, name: '남중앙 대회랑 방어 가시', boxes: [centerAvenueBoxes[1]] },
+    ];
+    for (const spk of spikeZones) {
+      const sampled =
+        sampleSafePointInBoxes(spk.boxes, 0.9, 4.0, { minSpawnDist: 7.5, doorMargin: 4.5 }) ??
+        sampleSafePointInBoxes(wideCorridorBoxes, 0.9, 3.2, { minSpawnDist: 7.5, doorMargin: 4.2 });
+      if (!sampled) continue;
+      placedObjects.push({
+        id: spk.id,
+        type: 'GROUND_SPIKE',
+        name: spk.name,
+        position: new Coordinate2D(sampled.x, sampled.y),
+        isCollected: false,
+        interactionDistanceMeters: 1.5,
+        roomId: 'CORRIDOR',
+        roomName: sampled.label,
+        hidingSpotName: `${sampled.label} 바닥`,
+        isDiscovered: true,
+        elevationZ: 0.05,
+      });
+    }
+
+    // 2) 황실 공중 은닉함(AIRBORNE_CACHE) 4개 (대광장 + 이동된 3대 코어 성소 내부 무작위 배치)
+    const lobbyAirPt =
+      sampleSafePointInBoxes(lobbyAllBoxes, 0.9, 2.4, {
+        allowInsideLobby: true,
+        minSpawnDist: 3.2,
+        maxSpawnDist: 10.5,
+      }) ?? { x: 121.0, y: 81.0, label: '중앙 대광장' };
+    const airbornePlacements: Array<{
       id: string;
       name: string;
       roomId: string;
@@ -2715,160 +3276,36 @@ export class SpawnStageObjectsUseCase {
       y: number;
     }> = [
       {
-        id: `${stageId}_BRAZIER_LOBBY_NW`,
-        name: '중앙 대광장 북서 성화 봉화대',
+        id: `${stageId}_AIR_CACHE_LOBBY`,
+        name: '대광장 공중 비전함',
         roomId: 'GRAND_LOBBY',
-        roomName: '황실 수장고 중앙 대광장',
-        x: 111.5,
-        y: 72.0,
+        roomName: '중앙 대광장',
+        x: lobbyAirPt.x,
+        y: lobbyAirPt.y,
       },
       {
-        id: `${stageId}_BRAZIER_LOBBY_NE`,
-        name: '중앙 대광장 북동 성화 봉화대',
-        roomId: 'GRAND_LOBBY',
-        roomName: '황실 수장고 중앙 대광장',
-        x: 130.5,
-        y: 72.0,
+        id: `${stageId}_AIR_CACHE_ALTAR`,
+        name: '대제단홀 상공 은닉 상자',
+        roomId: coreAltarRoom.id,
+        roomName: coreAltarRoom.name,
+        ...sampleSafePointInRoom(coreAltarRoom, 0.95, 2.2),
       },
       {
-        id: `${stageId}_BRAZIER_LOBBY_SW`,
-        name: '중앙 대광장 남서 성화 봉화대',
-        roomId: 'GRAND_LOBBY',
-        roomName: '황실 수장고 중앙 대광장',
-        x: 111.5,
-        y: 90.0,
+        id: `${stageId}_AIR_CACHE_WORKSHOP`,
+        name: '공작소 상단 부유 보관함',
+        roomId: coreWorkshopRoom.id,
+        roomName: coreWorkshopRoom.name,
+        ...sampleSafePointInRoom(coreWorkshopRoom, 0.95, 2.2),
       },
       {
-        id: `${stageId}_BRAZIER_LOBBY_SE`,
-        name: '중앙 대광장 남동 성화 봉화대',
-        roomId: 'GRAND_LOBBY',
-        roomName: '황실 수장고 중앙 대광장',
-        x: 130.5,
-        y: 90.0,
-      },
-      {
-        id: `${stageId}_BRAZIER_NORTH_W`,
-        name: '북서 대회랑 교차로 청동 화로',
-        roomId: 'CORRIDOR',
-        roomName: '북측 시대 통합 대회랑',
-        x: 48.0,
-        y: 53.5,
-      },
-      {
-        id: `${stageId}_BRAZIER_NORTH_E`,
-        name: '북동 대회랑 교차로 청동 화로',
-        roomId: 'CORRIDOR',
-        roomName: '북측 시대 통합 대회랑',
-        x: 193.0,
-        y: 53.5,
-      },
-      {
-        id: `${stageId}_BRAZIER_SOUTH_W`,
-        name: '남서 대회랑 교차로 청동 화로',
-        roomId: 'CORRIDOR',
-        roomName: '남서측 시대 통합 대회랑',
-        x: 78.0,
-        y: 108.0,
-      },
-      {
-        id: `${stageId}_BRAZIER_SOUTH_E`,
-        name: '남동 대회랑 교차로 청동 화로',
-        roomId: 'CORRIDOR',
-        roomName: '남동측 시대 통합 대회랑',
-        x: 164.0,
-        y: 108.0,
-      },
-      {
-        id: `${stageId}_BRAZIER_ALTAR`,
-        name: '통합 대제단홀 중앙 성화대',
-        roomId: 'ROOM_CORE_ALTAR',
-        roomName: '제03관 · 중앙 성소 10시대 통합 대제단홀',
-        x: 121.0,
-        y: 38.0,
-      },
-      {
-        id: `${stageId}_BRAZIER_WORKSHOP`,
-        name: '과학·공작소 단조 화로대',
-        roomId: 'ROOM_CORE_WORKSHOP',
-        roomName: '제07관 · 중앙 과학 실험 & 도구 공작소',
-        x: 70.5,
-        y: 82.0,
-      },
-      {
-        id: `${stageId}_BRAZIER_LIBRARY`,
-        name: '심층 도서관 열람 성화대',
-        roomId: 'ROOM_CORE_LIBRARY',
-        roomName: '제08관 · 중앙 서고 황실 심층 도서관',
-        x: 167.0,
-        y: 66.0,
-      },
-      {
-        id: `${stageId}_BRAZIER_FORECOURT`,
-        name: '봉인 출구실 전정 수호 봉화대',
-        roomId: 'CORRIDOR',
-        roomName: '봉인 출구실 북측 전정 광장',
-        x: 121.0,
-        y: 126.0,
+        id: `${stageId}_AIR_CACHE_LIBRARY`,
+        name: '심층 도서관 천장 비전함',
+        roomId: coreLibraryRoom.id,
+        roomName: coreLibraryRoom.name,
+        ...sampleSafePointInRoom(coreLibraryRoom, 0.95, 2.2),
       },
     ];
-
-    for (const bz of brazierSpecs) {
-      if (collidesWithSolids(bz.x, bz.y, 0.95)) continue;
-      const bzBounds: WallSegment = { x: bz.x - 0.42, y: bz.y - 0.42, w: 0.84, h: 0.84 };
-      obstacles.push(bzBounds);
-      placedObjects.push({
-        id: bz.id,
-        type: 'BRAZIER',
-        name: bz.name,
-        position: new Coordinate2D(bz.x, bz.y),
-        bounds: bzBounds,
-        isCollected: false,
-        interactionDistanceMeters: 2.35,
-        roomId: bz.roomId,
-        roomName: bz.roomName,
-        hidingSpotName: `${bz.roomName} · ${bz.name}`,
-        isDiscovered: true,
-      });
-    }
-
-    // 9-D. 점프(Space) 게임플레이 특화 요소 배치 — 지면 가시 함정, 공중 은닉함, 천장 공명 풍경 룬!
-    // 1) 지면 가시 함정(GROUND_SPIKE): 걸어서 밟으면 스태미나 피해(-22) 및 둔화, 점프로 뛰어넘으면 도약 회피 성공!
-    const groundSpikeSpecs: Array<{ id: string; name: string; x: number; y: number; roomId: string; roomName: string }> = [
-      { id: `${stageId}_SPIKE_01`, name: '북서 회랑 흑요석 바닥 가시', x: 72.0, y: 53.5, roomId: 'CORRIDOR', roomName: '북측 대회랑' },
-      { id: `${stageId}_SPIKE_02`, name: '북동 회랑 흑요석 바닥 가시', x: 168.0, y: 53.5, roomId: 'CORRIDOR', roomName: '북측 대회랑' },
-      { id: `${stageId}_SPIKE_03`, name: '남서 대회랑 함정 발판', x: 65.0, y: 108.0, roomId: 'CORRIDOR', roomName: '남서 대회랑' },
-      { id: `${stageId}_SPIKE_04`, name: '남동 대회랑 함정 발판', x: 176.0, y: 108.0, roomId: 'CORRIDOR', roomName: '남동 대회랑' },
-      { id: `${stageId}_SPIKE_05`, name: '대광장 북측 진입로 가시', x: 121.0, y: 62.0, roomId: 'GRAND_LOBBY', roomName: '대광장 북통로' },
-      { id: `${stageId}_SPIKE_06`, name: '봉인 출구실 전정 방어 가시', x: 121.0, y: 130.0, roomId: 'CORRIDOR', roomName: '출구실 전정' },
-    ];
-
-    for (const spk of groundSpikeSpecs) {
-      if (collidesWithSolids(spk.x, spk.y, 0.75)) continue;
-      placedObjects.push({
-        id: spk.id,
-        type: 'GROUND_SPIKE',
-        name: spk.name,
-        position: new Coordinate2D(spk.x, spk.y),
-        isCollected: false,
-        interactionDistanceMeters: 1.5,
-        roomId: spk.roomId,
-        roomName: spk.roomName,
-        hidingSpotName: `${spk.roomName} 바닥`,
-        isDiscovered: true,
-        elevationZ: 0.05,
-      });
-    }
-
-    // 2) 황실 공중 은닉함(AIRBORNE_CACHE): 높은 곳(elevationZ: 1.85m)에 부유하여 지상에서는 손이 닿지 않고 점프 도약 중 획득해야 함!
-    const airborneCacheSpecs: Array<{ id: string; name: string; x: number; y: number; roomId: string; roomName: string }> = [
-      { id: `${stageId}_AIR_CACHE_LOBBY`, name: '대광장 중앙 공중 비전함', x: 121.0, y: 81.0, roomId: 'GRAND_LOBBY', roomName: '중앙 대광장' },
-      { id: `${stageId}_AIR_CACHE_ALTAR`, name: '대제단홀 상공 은닉 상자', x: 121.0, y: 28.5, roomId: 'ROOM_CORE_ALTAR', roomName: '대제단 성소' },
-      { id: `${stageId}_AIR_CACHE_WORKSHOP`, name: '공작소 상단 부유 보관함', x: 74.0, y: 77.0, roomId: 'ROOM_CORE_WORKSHOP', roomName: '과학·공작소' },
-      { id: `${stageId}_AIR_CACHE_LIBRARY`, name: '심층 도서관 천장 비전함', x: 172.0, y: 76.0, roomId: 'ROOM_CORE_LIBRARY', roomName: '심층 도서관' },
-    ];
-
-    for (const air of airborneCacheSpecs) {
-      if (collidesWithSolids(air.x, air.y, 0.85)) continue;
+    for (const air of airbornePlacements) {
       placedObjects.push({
         id: air.id,
         type: 'AIRBORNE_CACHE',
@@ -2885,213 +3322,207 @@ export class SpawnStageObjectsUseCase {
       });
     }
 
-    // 3) 천장 공명 풍경 룬(CEILING_RUNE): 천장에 매달려 있으며 점프로 머리나 손을 쳐서 울리면 수장고 음파 레이더 14초 발동!
-    const ceilingRuneSpecs: Array<{ id: string; name: string; x: number; y: number; roomId: string; roomName: string }> = [
-      { id: `${stageId}_RUNE_NORTH`, name: '북측 대회랑 천장 공명 풍경', x: 121.0, y: 53.5, roomId: 'CORRIDOR', roomName: '북측 대회랑' },
-      { id: `${stageId}_RUNE_SOUTH_W`, name: '남서 회랑 교차로 공명 룬', x: 88.0, y: 108.0, roomId: 'CORRIDOR', roomName: '남서 대회랑' },
-      { id: `${stageId}_RUNE_SOUTH_E`, name: '남동 회랑 교차로 공명 룬', x: 154.0, y: 108.0, roomId: 'CORRIDOR', roomName: '남동 대회랑' },
-      { id: `${stageId}_RUNE_EXIT`, name: '봉인 전정 천장 수호 풍경', x: 121.0, y: 118.0, roomId: 'CORRIDOR', roomName: '출구실 전정' },
+    // 3) 천장 공명 풍경 룬(CEILING_RUNE) 4개 무작위 회랑 배치
+    const ceilingRunePlans: Array<{ id: string; name: string; boxes: BoxSpec[] }> = [
+      { id: `${stageId}_RUNE_NORTH`, name: '북측 대회랑 천장 공명 풍경', boxes: [centerAvenueBoxes[0], nwCorridorBoxes[0]] },
+      { id: `${stageId}_RUNE_SOUTH_W`, name: '남서 회랑 교차로 공명 룬', boxes: swCorridorBoxes },
+      { id: `${stageId}_RUNE_SOUTH_E`, name: '남동 회랑 교차로 공명 룬', boxes: seCorridorBoxes },
+      { id: `${stageId}_RUNE_EXIT`, name: '중앙 대회랑 천장 수호 풍경', boxes: [centerAvenueBoxes[1], neCorridorBoxes[0]] },
     ];
-
-    for (const rune of ceilingRuneSpecs) {
-      if (collidesWithSolids(rune.x, rune.y, 0.85)) continue;
+    for (const rune of ceilingRunePlans) {
+      const sampled =
+        sampleSafePointInBoxes(rune.boxes, 0.9, 3.6) ??
+        sampleSafePointInBoxes(wideCorridorBoxes, 0.9, 2.8);
+      if (!sampled) continue;
       placedObjects.push({
         id: rune.id,
         type: 'CEILING_RUNE',
         name: rune.name,
-        position: new Coordinate2D(rune.x, rune.y),
+        position: new Coordinate2D(sampled.x, sampled.y),
         isCollected: false,
         interactionDistanceMeters: 2.1,
-        roomId: rune.roomId,
-        roomName: rune.roomName,
-        hidingSpotName: `${rune.roomName} 천장`,
+        roomId: 'CORRIDOR',
+        roomName: sampled.label,
+        hidingSpotName: `${sampled.label} 천장`,
         isDiscovered: true,
         elevationZ: 2.35,
         requiresJump: true,
       });
     }
 
-    // 9-E. 괴물 은신용 대형 고목 옷장(WARDROBE) 정확히 9개 맵 전역 배치!
-    const wardrobeSpecs: Array<{
-      id: string;
-      name: string;
-      roomId: string;
-      roomName: string;
-      x: number;
-      y: number;
-    }> = [
-      { id: `${stageId}_WARDROBE_01`, name: '대광장 서측 은신 옷장 #1', roomId: 'GRAND_LOBBY', roomName: '중앙 대광장 서측', x: 108.5, y: 78.0 },
-      { id: `${stageId}_WARDROBE_02`, name: '대광장 동측 은신 옷장 #2', roomId: 'GRAND_LOBBY', roomName: '중앙 대광장 동측', x: 133.5, y: 78.0 },
-      { id: `${stageId}_WARDROBE_03`, name: '북서 대회랑 은신 옷장 #3', roomId: 'CORRIDOR', roomName: '북서 시대 대회랑', x: 58.0, y: 51.2 },
-      { id: `${stageId}_WARDROBE_04`, name: '북동 대회랑 은신 옷장 #4', roomId: 'CORRIDOR', roomName: '북동 시대 대회랑', x: 184.0, y: 51.2 },
-      { id: `${stageId}_WARDROBE_05`, name: '남서 대회랑 은신 옷장 #5', roomId: 'CORRIDOR', roomName: '남서 시대 대회랑', x: 56.0, y: 105.8 },
-      { id: `${stageId}_WARDROBE_06`, name: '남동 대회랑 은신 옷장 #6', roomId: 'CORRIDOR', roomName: '남동 시대 대회랑', x: 186.0, y: 105.8 },
-      { id: `${stageId}_WARDROBE_07`, name: '대제단홀 입구 은신 옷장 #7', roomId: 'ROOM_CORE_ALTAR', roomName: '통합 대제단홀', x: 112.0, y: 40.5 },
-      { id: `${stageId}_WARDROBE_08`, name: '과학·공작소 은신 옷장 #8', roomId: 'ROOM_CORE_WORKSHOP', roomName: '과학·공작소', x: 67.5, y: 76.5 },
-      { id: `${stageId}_WARDROBE_09`, name: '심층 도서관 은신 옷장 #9', roomId: 'ROOM_CORE_LIBRARY', roomName: '심층 도서관', x: 171.5, y: 69.5 },
-    ];
-
-    const findSafeSpot = (baseX: number, baseY: number, clearance: number): { x: number; y: number } => {
-      if (!collidesWithSolids(baseX, baseY, clearance)) {
-        return { x: baseX, y: baseY };
-      }
-      for (let r = 1.0; r <= 6.0; r += 1.0) {
-        for (let a = 0; a < 12; a++) {
-          const ang = (a / 12) * Math.PI * 2;
-          const tx = Math.max(5, Math.min(mapWidthMeters - 5, baseX + Math.cos(ang) * r));
-          const ty = Math.max(5, Math.min(mapHeightMeters - 5, baseY + Math.sin(ang) * r));
-          if (!collidesWithSolids(tx, ty, clearance)) {
-            return { x: tx, y: ty };
-          }
-        }
-      }
-      return { x: baseX, y: baseY };
-    };
-
-    for (const wd of wardrobeSpecs) {
-      const safe = findSafeSpot(wd.x, wd.y, 1.05);
-      const wdBounds: WallSegment = { x: safe.x - 0.58, y: safe.y - 0.45, w: 1.16, h: 0.9 };
+    // 9-E. 괴물 은신용 대형 고목 옷장(WARDROBE) 9개 — 대광장 2 + 이동된 코어 성소 3 + 4방위 회랑 4 무작위 배치!
+    const registerWardrobe = (id: string, name: string, roomId: string, roomName: string, x: number, y: number) => {
+      const wdBounds: WallSegment = { x: x - 0.58, y: y - 0.45, w: 1.16, h: 0.9 };
       obstacles.push(wdBounds);
       placedObjects.push({
-        id: wd.id,
+        id,
         type: 'WARDROBE',
-        name: wd.name,
-        position: new Coordinate2D(safe.x, safe.y),
+        name,
+        position: new Coordinate2D(x, y),
         bounds: wdBounds,
         isCollected: false,
         interactionDistanceMeters: 3.2,
-        roomId: wd.roomId,
-        roomName: wd.roomName,
-        hidingSpotName: `${wd.roomName} · 괴물 은신 옷장`,
+        roomId,
+        roomName,
+        hidingSpotName: `${roomName} · 괴물 은신 옷장`,
         isDiscovered: true,
       });
+    };
+
+    const lobbyWestWd =
+      sampleSafePointInBoxes([lobbyNWBox, lobbySWBox], 1.15, 3.0, { allowInsideLobby: true, minSpawnDist: 6.0 }) ??
+      findSafeSpot(108.5, 78.0, 1.1);
+    registerWardrobe(`${stageId}_WARDROBE_01`, '대광장 서측 은신 옷장 #1', 'GRAND_LOBBY', '중앙 대광장 서측', lobbyWestWd.x, lobbyWestWd.y);
+
+    const lobbyEastWd =
+      sampleSafePointInBoxes([lobbyNEBox, lobbySEBox], 1.15, 3.0, { allowInsideLobby: true, minSpawnDist: 6.0 }) ??
+      findSafeSpot(133.5, 78.0, 1.1);
+    registerWardrobe(`${stageId}_WARDROBE_02`, '대광장 동측 은신 옷장 #2', 'GRAND_LOBBY', '중앙 대광장 동측', lobbyEastWd.x, lobbyEastWd.y);
+
+    const corrWardrobePlans: Array<{ id: string; name: string; boxes: BoxSpec[]; fallback: [number, number] }> = [
+      { id: `${stageId}_WARDROBE_03`, name: '북서 대회랑 은신 옷장 #3', boxes: [nwCorridorBoxes[0], nwCorridorBoxes[2]], fallback: [58.0, 52.5] },
+      { id: `${stageId}_WARDROBE_04`, name: '북동 대회랑 은신 옷장 #4', boxes: [neCorridorBoxes[0], neCorridorBoxes[2]], fallback: [184.0, 52.5] },
+      { id: `${stageId}_WARDROBE_05`, name: '남서 대회랑 은신 옷장 #5', boxes: [swCorridorBoxes[0]], fallback: [56.0, 108.0] },
+      { id: `${stageId}_WARDROBE_06`, name: '남동 대회랑 은신 옷장 #6', boxes: [seCorridorBoxes[0]], fallback: [186.0, 108.0] },
+    ];
+    for (const cw of corrWardrobePlans) {
+      const sampled =
+        sampleSafePointInBoxes(cw.boxes, 1.15, 3.8) ??
+        sampleSafePointInBoxes(wideCorridorBoxes, 1.1, 3.0);
+      const pt = sampled ?? { ...findSafeSpot(cw.fallback[0], cw.fallback[1], 1.05), label: '시대 통합 대회랑' };
+      registerWardrobe(cw.id, cw.name, 'CORRIDOR', pt.label, pt.x, pt.y);
     }
 
-    // 9-F. 항시 빛나는 황실 수호 등불 거점(LANTERN_POST) 4기 — 희소한 안전 거점, 등불 근처로 가면 글리치 괴물이 빛을 피해 도주!
-    const lanternPostSpecs: Array<{
-      id: string;
-      name: string;
-      roomId: string;
-      roomName: string;
-      x: number;
-      y: number;
-    }> = [
-      { id: `${stageId}_LANTERN_LOBBY_N`, name: '대광장 황실 안전 등불', roomId: 'GRAND_LOBBY', roomName: '중앙 대광장', x: 115.0, y: 76.5 },
-      { id: `${stageId}_LANTERN_CORR_NW`, name: '북서 회랑 수호 등불', roomId: 'CORRIDOR', roomName: '북서 시대 대회랑', x: 74.0, y: 53.5 },
-      { id: `${stageId}_LANTERN_CORR_SE`, name: '남동 회랑 수호 등불', roomId: 'CORRIDOR', roomName: '남동 시대 대회랑', x: 162.0, y: 108.0 },
-      { id: `${stageId}_LANTERN_FORECOURT`, name: '출구실 전정 수호 등불', roomId: 'CORRIDOR', roomName: '출구실 전정 광장', x: 126.5, y: 124.0 },
+    const coreWardrobePlans: Array<{ id: string; name: string; room: SchoolRoom }> = [
+      { id: `${stageId}_WARDROBE_07`, name: '대제단홀 은신 옷장 #7', room: coreAltarRoom },
+      { id: `${stageId}_WARDROBE_08`, name: '과학·공작소 은신 옷장 #8', room: coreWorkshopRoom },
+      { id: `${stageId}_WARDROBE_09`, name: '심층 도서관 은신 옷장 #9', room: coreLibraryRoom },
     ];
+    for (const cw of coreWardrobePlans) {
+      const pt = sampleSafePointInRoom(cw.room, 1.15, 2.5);
+      registerWardrobe(cw.id, cw.name, cw.room.id, cw.room.name, pt.x, pt.y);
+    }
 
-    for (const lp of lanternPostSpecs) {
-      const safe = findSafeSpot(lp.x, lp.y, 0.85);
-      const lpBounds: WallSegment = { x: safe.x - 0.34, y: safe.y - 0.34, w: 0.68, h: 0.68 };
+    // 9-F. 항시 빛나는 황실 수호 등불 거점(LANTERN_POST) 4기 무작위 배치
+    const registerLanternPost = (id: string, name: string, roomId: string, roomName: string, x: number, y: number) => {
+      const lpBounds: WallSegment = { x: x - 0.34, y: y - 0.34, w: 0.68, h: 0.68 };
       obstacles.push(lpBounds);
       placedObjects.push({
-        id: lp.id,
+        id,
         type: 'LANTERN_POST',
-        name: lp.name,
-        position: new Coordinate2D(safe.x, safe.y),
+        name,
+        position: new Coordinate2D(x, y),
         bounds: lpBounds,
         isCollected: false,
         interactionDistanceMeters: 2.35,
-        roomId: lp.roomId,
-        roomName: lp.roomName,
-        hidingSpotName: `${lp.roomName} · 괴물 퇴치 등불`,
+        roomId,
+        roomName,
+        hidingSpotName: `${roomName} · 괴물 퇴치 등불`,
         isDiscovered: true,
       });
+    };
+
+    const lobbyLantern =
+      sampleSafePointInBoxes(lobbyAllBoxes, 0.95, 3.0, {
+        allowInsideLobby: true,
+        minSpawnDist: 4.5,
+        maxSpawnDist: 12.5,
+      }) ?? findSafeSpot(115.0, 76.5, 0.9);
+    registerLanternPost(`${stageId}_LANTERN_LOBBY_N`, '대광장 황실 안전 등불', 'GRAND_LOBBY', '중앙 대광장', lobbyLantern.x, lobbyLantern.y);
+
+    const corrLanternPlans: Array<{ id: string; name: string; boxes: BoxSpec[]; fallback: [number, number] }> = [
+      { id: `${stageId}_LANTERN_CORR_NW`, name: '북서 회랑 수호 등불', boxes: nwCorridorBoxes, fallback: [74.0, 53.5] },
+      { id: `${stageId}_LANTERN_CORR_SE`, name: '남동 회랑 수호 등불', boxes: seCorridorBoxes, fallback: [162.0, 108.5] },
+      { id: `${stageId}_LANTERN_FORECOURT`, name: '중앙 대회랑 수호 등불', boxes: [...swCorridorBoxes, ...neCorridorBoxes], fallback: [126.5, 108.5] },
+    ];
+    for (const lp of corrLanternPlans) {
+      const sampled =
+        sampleSafePointInBoxes(lp.boxes, 0.95, 4.0) ??
+        sampleSafePointInBoxes(wideCorridorBoxes, 0.9, 3.0);
+      const pt = sampled ?? { ...findSafeSpot(lp.fallback[0], lp.fallback[1], 0.9), label: '시대 통합 대회랑' };
+      registerLanternPost(lp.id, lp.name, 'CORRIDOR', pt.label, pt.x, pt.y);
     }
 
-    // 9-F2. 비밀의 방 26번방 개방용 퍼즐 조각 4개(맵 4방위 분산 배치) + 26번방 내부 비보 광맥·성화 배치!
-    const puzzlePieceSpecs: Array<{
+    // 9-F2. 비밀의 방 26번방 개방용 퍼즐 조각 4개(맵 4방위 열린 회랑 내 매 게임 무작위 배치) + 이동된 26번방 내부 비보 광맥·성화 배치!
+    const puzzlePiecePlans: Array<{
       id: string;
       pieceIndex: number;
       name: string;
-      roomId: string;
-      roomName: string;
-      hidingSpotName: string;
-      x: number;
-      y: number;
+      boxes: BoxSpec[];
+      fallback: [number, number];
     }> = [
       {
         id: `${stageId}_PUZZLE_PIECE_1`,
         pieceIndex: 1,
         name: '비밀의 퍼즐 조각 I (북서 · 청룡 조각)',
-        roomId: 'CORRIDOR',
-        roomName: '북서 시대 종단 갤러리',
-        hidingSpotName: '제01관 석기 ↔ 제02관 고조선 사이 북서 회랑',
-        x: 43.5,
-        y: 24.0,
+        boxes: nwCorridorBoxes,
+        fallback: [64.0, 53.5],
       },
       {
         id: `${stageId}_PUZZLE_PIECE_2`,
         pieceIndex: 2,
         name: '비밀의 퍼즐 조각 II (북동 · 백호 조각)',
-        roomId: 'CORRIDOR',
-        roomName: '북동 시대 종단 갤러리',
-        hidingSpotName: '제04관 삼국 ↔ 제05관 후삼국 사이 북동 회랑',
-        x: 200.5,
-        y: 24.0,
+        boxes: neCorridorBoxes,
+        fallback: [176.0, 53.5],
       },
       {
         id: `${stageId}_PUZZLE_PIECE_3`,
         pieceIndex: 3,
         name: '비밀의 퍼즐 조각 III (남서 · 주작 조각)',
-        roomId: 'CORRIDOR',
-        roomName: '남서 시대 종단 갤러리',
-        hidingSpotName: '제10관 대한제국 ↔ 제11관 독립운동 사이 남서 회랑',
-        x: 48.0,
-        y: 140.0,
+        boxes: swCorridorBoxes,
+        fallback: [64.0, 108.5],
       },
       {
         id: `${stageId}_PUZZLE_PIECE_4`,
         pieceIndex: 4,
         name: '비밀의 퍼즐 조각 IV (남동 · 현무 조각)',
-        roomId: 'CORRIDOR',
-        roomName: '남동 시대 종단 갤러리',
-        hidingSpotName: '제13관 위인전당 ↔ 제14관 국보수장고 사이 남동 회랑',
-        x: 197.5,
-        y: 139.0,
+        boxes: seCorridorBoxes,
+        fallback: [176.0, 108.5],
       },
     ];
 
-    for (const pp of puzzlePieceSpecs) {
-      const safe = findSafeSpot(pp.x, pp.y, 0.85);
+    for (const pp of puzzlePiecePlans) {
+      const sampled =
+        sampleSafePointInBoxes(pp.boxes, 0.9, 3.2) ??
+        sampleSafePointInBoxes(allOpenCorridorBoxes, 0.85, 2.4);
+      const pt = sampled ?? { ...findSafeSpot(pp.fallback[0], pp.fallback[1], 0.85), label: '시대 통합 대회랑' };
       placedObjects.push({
         id: pp.id,
         type: 'PUZZLE_PIECE',
         name: pp.name,
-        position: new Coordinate2D(safe.x, safe.y),
+        position: new Coordinate2D(pt.x, pt.y),
         data: { pieceIndex: pp.pieceIndex, label: pp.name },
         isCollected: false,
         interactionDistanceMeters: 2.85,
-        roomId: pp.roomId,
-        roomName: pp.roomName,
-        hidingSpotName: pp.hidingSpotName,
+        roomId: 'CORRIDOR',
+        roomName: pt.label,
+        hidingSpotName: `${pt.label} 어딘가의 비밀 퍼즐 은닉처`,
         isDiscovered: true,
       });
     }
 
-    // 26번 비밀의 방 내부 보물 광맥 4개 + 중앙 성화대 1기
-    const secret26TreasureBlocks: Array<{
+    // 이동된 26번 비밀의 방 내부 보물 광맥 4개 + 중앙 성화대 1기 무작위 안전 배치
+    const secret26TreasurePlans: Array<{
       id: string;
-      x: number;
-      y: number;
       variant: BlockVariant;
       hp: number;
       spotName: string;
-    }> = [
-      { id: `${stageId}_S26_GOLD`, x: 139.2, y: 155.5, variant: 'GOLD_ORE', hp: 3, spotName: '26번방 서편 황금 광맥' },
-      { id: `${stageId}_S26_CRYSTAL`, x: 147.8, y: 155.5, variant: 'CRYSTAL_BEACON', hp: 3, spotName: '26번방 동편 공명 수정' },
-      { id: `${stageId}_S26_JADE`, x: 139.2, y: 160.2, variant: 'JADE_VEIN', hp: 3, spotName: '26번방 남서 비취 광맥' },
-      { id: `${stageId}_S26_OBSIDIAN`, x: 147.8, y: 160.2, variant: 'OBSIDIAN_CRUST', hp: 4, spotName: '26번방 남동 심층 흑요석' },
-    ];
-    for (const tb of secret26TreasureBlocks) {
-      if (collidesWithSolids(tb.x, tb.y, 0.8)) continue;
+    }> = shuffleArray(
+      [
+        { id: `${stageId}_S26_GOLD`, variant: 'GOLD_ORE', hp: 3, spotName: '26번방 황금 광맥' },
+        { id: `${stageId}_S26_CRYSTAL`, variant: 'CRYSTAL_BEACON', hp: 3, spotName: '26번방 공명 수정' },
+        { id: `${stageId}_S26_JADE`, variant: 'JADE_VEIN', hp: 3, spotName: '26번방 비취 광맥' },
+        { id: `${stageId}_S26_OBSIDIAN`, variant: 'OBSIDIAN_CRUST', hp: 4, spotName: '26번방 심층 흑요석' },
+      ],
+      rng
+    );
+    for (const tb of secret26TreasurePlans) {
+      const pt = sampleSafePointInRoom(secretRoom26, 0.9, 1.9);
       placedObjects.push({
         id: tb.id,
         type: 'MINEABLE_RUBBLE',
         name: getBlockDisplayName(tb.variant),
-        position: new Coordinate2D(tb.x, tb.y),
+        position: new Coordinate2D(pt.x, pt.y),
         isCollected: false,
         interactionDistanceMeters: 2.5,
         roomId: 'ROOM_SECRET_26',
@@ -3102,19 +3533,25 @@ export class SpawnStageObjectsUseCase {
       });
     }
 
-    const s26BrazierBounds: WallSegment = { x: 143.5 - 0.42, y: 157.8 - 0.42, w: 0.84, h: 0.84 };
+    const s26BrazierPt = sampleSafePointInRoom(secretRoom26, 0.95, 2.0);
+    const s26BrazierBounds: WallSegment = {
+      x: s26BrazierPt.x - 0.42,
+      y: s26BrazierPt.y - 0.42,
+      w: 0.84,
+      h: 0.84,
+    };
     obstacles.push(s26BrazierBounds);
     placedObjects.push({
       id: `${stageId}_BRAZIER_SECRET_26`,
       type: 'BRAZIER',
       name: '26번 비밀의 방 영원의 성화대',
-      position: new Coordinate2D(143.5, 157.8),
+      position: new Coordinate2D(s26BrazierPt.x, s26BrazierPt.y),
       bounds: s26BrazierBounds,
       isCollected: false,
       interactionDistanceMeters: 2.5,
       roomId: 'ROOM_SECRET_26',
       roomName: '제26관 · 비밀의 방 (26번방)',
-      hidingSpotName: '26번 비밀의 방 중앙 성화대',
+      hidingSpotName: '26번 비밀의 방 성화대',
       isDiscovered: true,
     });
 
@@ -3130,6 +3567,7 @@ export class SpawnStageObjectsUseCase {
     }
 
     return {
+      layoutSeed,
       mapWidthMeters,
       mapHeightMeters,
       playerSpawn,

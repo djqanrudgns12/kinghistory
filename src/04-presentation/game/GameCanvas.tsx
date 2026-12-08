@@ -1442,6 +1442,8 @@ export function GameCanvas() {
         steppedState.stepMonsterAI(dtSec);
         // 26번방 보상 공 [왈순] 드리블·슈팅·바운스·골 판정 물리 갱신
         steppedState.stepWalsunBallPhysics(dtSec);
+        // 2인 협동 멀티플레이어 위치·월드·괴물 실시간 동기화
+        steppedState.syncCoopPlayerState();
 
         const moved = Math.hypot(
           steppedState.playerPos.x - prevX,
@@ -1619,6 +1621,8 @@ export function GameCanvas() {
           litBrazierIds,
           isBrightMap,
           monster,
+          remotePartner: state.remotePartner,
+          coopPings: state.coopPings,
           walsunBall: state.walsunBall,
           walsunImage: walsunImgRef.current,
           hidingWardrobeId,
@@ -3347,6 +3351,78 @@ export function GameCanvas() {
 
       ctx.restore();
 
+      // 8-A2. 2인 협동 동료 탐험가(2P) 2.5D 복셀 아바타 & 위치 핑 렌더링
+      if (state.remotePartner && !state.remotePartner.hidingWardrobeId) {
+        const rp = state.remotePartner;
+        const rScrX = Math.round(toScreenX(rp.x));
+        const rScrY = Math.round(toScreenY(rp.y));
+        if (rScrX >= -80 && rScrX <= width + 80 && rScrY >= -80 && rScrY <= height + 80) {
+          ctx.save();
+          const rpTop = resolveTopColors(rp.outfit.topId, rp.gender);
+          const jumpPx = Math.round((rp.jumpOffsetZ || 0) * 18);
+          const crouchPx = rp.isCrouching ? 4 : 0;
+
+          // 동료 하늘빛 원형 오라
+          ctx.strokeStyle = 'rgba(99, 179, 237, 0.85)';
+          ctx.fillStyle = 'rgba(99, 179, 237, 0.16)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(rScrX, rScrY + 4, 15, 9, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // 몸체 & 머리
+          ctx.fillStyle = rpTop.main;
+          ctx.strokeStyle = '#90CDF4';
+          ctx.lineWidth = 1.5;
+          ctx.fillRect(rScrX - 8, rScrY - 12 - jumpPx + crouchPx, 16, 15 - crouchPx * 0.5);
+          ctx.strokeRect(rScrX - 8, rScrY - 12 - jumpPx + crouchPx, 16, 15 - crouchPx * 0.5);
+
+          ctx.fillStyle = '#E6B89C';
+          ctx.fillRect(rScrX - 6, rScrY - 22 - jumpPx + crouchPx, 12, 10);
+          ctx.fillStyle = rp.gender === 'FEMALE' ? '#5C3324' : '#3B2F26';
+          ctx.fillRect(rScrX - 7, rScrY - 24 - jumpPx + crouchPx, 14, 4);
+
+          // 동료 네임태그
+          const label = `🤝 ${rp.name}`;
+          ctx.font = 'bold 11px "Pretendard", sans-serif';
+          const tw = ctx.measureText(label).width + 10;
+          ctx.fillStyle = 'rgba(10, 18, 32, 0.88)';
+          ctx.strokeStyle = '#63B3ED';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.roundRect(rScrX - tw / 2, rScrY - 40 - jumpPx + crouchPx, tw, 16, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#EBF8FF';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, rScrX, rScrY - 32 - jumpPx + crouchPx);
+          ctx.restore();
+        }
+      }
+
+      // 2인 협동 위치 핑 2.5D 파동 링
+      for (const ping of state.coopPings) {
+        const age = nowMs - ping.at;
+        if (age < 0 || age > 7500) continue;
+        const px = Math.round(toScreenX(ping.x));
+        const py = Math.round(toScreenY(ping.y));
+        const pulse = (age % 1200) / 1200;
+        const alpha = Math.max(0.15, (1 - age / 7500) * (1 - pulse * 0.65));
+        ctx.save();
+        ctx.strokeStyle = `rgba(99, 179, 237, ${alpha.toFixed(2)})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(px, py, 12 + pulse * 36, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.font = 'bold 11px "Pretendard", sans-serif';
+        ctx.fillStyle = '#EBF8FF';
+        ctx.textAlign = 'center';
+        ctx.fillText(`📍 ${ping.senderName}`, px, py - 16);
+        ctx.restore();
+      }
+
       // 8-B. 지옥·멸망 난이도 2.5D 글리치 괴물 렌더링 (RGB 색수차·찢어진 슬라이스·다중 눈동자)
       if (monster) {
         const mScrX = Math.round(toScreenX(monster.x));
@@ -4136,6 +4212,28 @@ export function GameCanvas() {
           );
         }
 
+        // 2인 협동 동료(2P) & 위치 핑 미니맵 마커
+        if (state.remotePartner) {
+          drawMmSquare(
+            state.remotePartner.x,
+            state.remotePartner.y,
+            '#63B3ED',
+            isMapExpanded ? 8 : 6
+          );
+        }
+        for (const ping of state.coopPings) {
+          const age = nowMs - ping.at;
+          if (age < 0 || age > 7500) continue;
+          const pmx = Math.round(mmInnerX + ping.x * mapScaleX);
+          const pmy = Math.round(mmInnerY + ping.y * mapScaleY);
+          const pulse = (age % 1000) / 1000;
+          ctx.strokeStyle = `rgba(99, 179, 237, ${(1 - pulse).toFixed(2)})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(pmx, pmy, 4 + pulse * (isMapExpanded ? 18 : 10), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
         // 플레이어 사각 마커 & 시야 콘 (1인칭일 때 playerYaw 연속 각도 반영!)
         const plMmX = Math.round(mmInnerX + playerPos.x * mapScaleX);
         const plMmY = Math.round(mmInnerY + playerPos.y * mapScaleY);
@@ -4167,6 +4265,7 @@ export function GameCanvas() {
             ...(isWorkbenchDiscovered ? [{ color: '#68D391', label: '제작대(발견)' }] : []),
             { color: '#B794F4', label: '옷장(9)' },
             { color: '#FEFCBF', label: '안전등불' },
+            ...(state.remotePartner ? [{ color: '#63B3ED', label: '동료(2P)' }] : []),
             ...(monster ? [{ color: '#FF006E', label: '괴물' }] : []),
             { color: '#63B3ED', label: '채굴블록' },
             {

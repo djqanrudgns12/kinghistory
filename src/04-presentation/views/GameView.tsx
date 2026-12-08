@@ -42,6 +42,9 @@ export function GameView() {
   const isSecretRoom26Unlocked = useGameStore((s) => s.isSecretRoom26Unlocked);
   const hidingWardrobeId = useGameStore((s) => s.hidingWardrobeId);
   const isPlayerDead = useGameStore((s) => s.isPlayerDead);
+  const coopRoomCode = useGameStore((s) => s.coopRoomCode);
+  const coopStatus = useGameStore((s) => s.coopStatus);
+  const remotePartner = useGameStore((s) => s.remotePartner);
 
   const openModal = useGameStore((s) => s.openModal);
   const setAppView = useGameStore((s) => s.setAppView);
@@ -51,6 +54,7 @@ export function GameView() {
   const toggleCameraMode = useGameStore((s) => s.toggleCameraMode);
   const exitWardrobe = useGameStore((s) => s.exitWardrobe);
   const retryAfterDeath = useGameStore((s) => s.retryAfterDeath);
+  const sendCoopPing = useGameStore((s) => s.sendCoopPing);
 
   const [isBgmMenuOpen, setIsBgmMenuOpen] = useState(false);
 
@@ -104,6 +108,11 @@ export function GameView() {
         } else if (code === 'KeyK' || key === 'k' || key === 'ㅏ') {
           e.preventDefault();
           useGameStore.getState().openModal('WARDROBE');
+        } else if (code === 'KeyP' || key === 'p' || key === 'ㅔ') {
+          if (useGameStore.getState().coopStatus === 'CONNECTED') {
+            e.preventDefault();
+            useGameStore.getState().sendCoopPing();
+          }
         }
       } else {
         if (active === 'INVENTORY' && (code === 'KeyI' || key === 'i' || key === 'ㅑ')) {
@@ -217,6 +226,49 @@ export function GameView() {
 
         {/* 우측: 진행 게이지 & 미니멀 액션 독 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          {/* 2인 협동 방번호 & 동료 상태 · 위치 핑 버튼 */}
+          {coopRoomCode && (
+            <div
+              className="mc-slot"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '7px',
+                padding: '4px 10px',
+                fontSize: '0.73rem',
+                borderColor:
+                  coopStatus === 'CONNECTED'
+                    ? 'rgba(104, 211, 145, 0.72)'
+                    : 'rgba(232, 197, 130, 0.55)',
+              }}
+              title="2인 협동 방번호 (친구에게 공유하면 중도 합류 가능 · [P] 위치 핑)"
+            >
+              <span style={{ color: coopStatus === 'CONNECTED' ? '#9AE6B4' : '#FAF089', fontWeight: 700 }}>
+                🤝 방 {coopRoomCode}
+              </span>
+              {remotePartner && (
+                <span style={{ color: '#90CDF4', fontWeight: 700 }}>
+                  · {remotePartner.name}
+                </span>
+              )}
+              {coopStatus === 'CONNECTED' && (
+                <button
+                  type="button"
+                  className="btn-obsidian"
+                  onClick={() => sendCoopPing()}
+                  style={{
+                    padding: '2px 7px',
+                    fontSize: '0.68rem',
+                    color: '#90CDF4',
+                    borderColor: 'rgba(99, 179, 237, 0.5)',
+                  }}
+                >
+                  📍 핑[P]
+                </button>
+              )}
+            </div>
+          )}
+
           {/* 제단 봉안 마인크래프트 XP바 스타일 10-블록 게이지 */}
           <div
             className="mc-slot"

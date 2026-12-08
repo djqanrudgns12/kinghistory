@@ -23,8 +23,10 @@ import {
 } from '../../01-domain/entities/CharacterOutfit';
 import { getMaskedHistoricalTitle } from '../../01-domain/entities/HistoricalObject';
 import type {
+  CoopPingData,
   InteractMotionKind,
   PlayerMotionState,
+  RemotePartnerState,
   WalsunBallState,
 } from '../../02-application/stores/useGameStore';
 import type { GlitchMonsterState } from '../../02-application/use-cases/GlitchMonsterAI';
@@ -740,6 +742,8 @@ export interface RenderFirstPersonParams {
   litBrazierIds?: string[];
   isBrightMap?: boolean;
   monster?: GlitchMonsterState | null;
+  remotePartner?: RemotePartnerState | null;
+  coopPings?: CoopPingData[];
   walsunBall?: WalsunBallState | null;
   walsunImage?: HTMLImageElement | null;
   hidingWardrobeId?: string | null;
@@ -799,6 +803,8 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
     litBrazierIds = [],
     isBrightMap = false,
     monster = null,
+    remotePartner = null,
+    coopPings = [],
     walsunBall = null,
     walsunImage = null,
     hidingWardrobeId = null,
@@ -2592,6 +2598,105 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
   ctx.restore();
 
   // 6. 질주·도약 속도선(Speed Lines), 등불 전방 광원 스크린 조명 및 탈진·버프 비네팅 오버레이
+  // 5-F. 2인 협동 동료 탐험가 3D 복셀 아바타 & 위치 핑 비콘 렌더링
+  if (remotePartner && !remotePartner.hidingWardrobeId) {
+    const crouchDrop = remotePartner.isCrouching ? 0.42 : 0;
+    const pJump = remotePartner.jumpOffsetZ || 0;
+    const pFoot = projectPoint3D(remotePartner.x, remotePartner.y, 0.04 + pJump);
+    const pHead = projectPoint3D(
+      remotePartner.x,
+      remotePartner.y,
+      Math.max(0.95, 1.78 - crouchDrop) + pJump
+    );
+    const pMid = projectPoint3D(remotePartner.x, remotePartner.y, 0.92 - crouchDrop * 0.4 + pJump);
+    if (pFoot && pHead && pMid && !pMid.occludedByWall && pMid.depthZ < 36) {
+      ctx.save();
+      const bodyH = Math.max(22, Math.min(height * 0.95, pFoot.sy - pHead.sy));
+      const bodyW = bodyH * 0.42;
+      const cx = pMid.sx;
+      const topY = pHead.sy;
+      const partnerTop = resolveTopColors(remotePartner.outfit.topId, remotePartner.gender);
+
+      // 동료 하늘빛 협동 오라
+      const pAura = ctx.createRadialGradient(cx, pMid.sy, bodyW * 0.1, cx, pMid.sy, bodyH * 0.56);
+      pAura.addColorStop(0, 'rgba(99, 179, 237, 0.28)');
+      pAura.addColorStop(1, 'rgba(99, 179, 237, 0)');
+      ctx.fillStyle = pAura;
+      ctx.beginPath();
+      ctx.arc(cx, pMid.sy, bodyH * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 다리
+      ctx.fillStyle = '#2B3448';
+      ctx.fillRect(cx - bodyW * 0.34, topY + bodyH * 0.62, bodyW * 0.28, bodyH * 0.38);
+      ctx.fillRect(cx + bodyW * 0.06, topY + bodyH * 0.62, bodyW * 0.28, bodyH * 0.38);
+
+      // 상의(외투)
+      ctx.fillStyle = partnerTop.main;
+      ctx.strokeStyle = '#90CDF4';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(cx - bodyW * 0.42, topY + bodyH * 0.26, bodyW * 0.84, bodyH * 0.39);
+      ctx.strokeRect(cx - bodyW * 0.42, topY + bodyH * 0.26, bodyW * 0.84, bodyH * 0.39);
+
+      // 머리 & 얼굴
+      const headSz = bodyW * 0.68;
+      ctx.fillStyle = '#E6B89C';
+      ctx.fillRect(cx - headSz * 0.5, topY, headSz, headSz * 0.88);
+      ctx.fillStyle = remotePartner.gender === 'FEMALE' ? '#5C3324' : '#3B2F26';
+      ctx.fillRect(cx - headSz * 0.52, topY - headSz * 0.08, headSz * 1.04, headSz * 0.3);
+
+      // 등불 보유 시 따뜻한 광구 표시
+      if (remotePartner.isHoldingLantern) {
+        ctx.fillStyle = '#FAF089';
+        ctx.beginPath();
+        ctx.arc(cx + bodyW * 0.54, topY + bodyH * 0.42, Math.max(3, bodyW * 0.14), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 머리 위 2P 네임태그
+      const distM = Math.round(Math.hypot(remotePartner.x - playerPos.x, remotePartner.y - playerPos.y));
+      const tagText = `🤝 ${remotePartner.name} (${distM}m)`;
+      ctx.font = 'bold 12px "Pretendard", sans-serif';
+      const tw = ctx.measureText(tagText).width + 14;
+      const tagY = topY - 22;
+      ctx.fillStyle = 'rgba(12, 20, 34, 0.86)';
+      ctx.strokeStyle = '#63B3ED';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(cx - tw / 2, tagY - 11, tw, 20, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#EBF8FF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tagText, cx, tagY - 1);
+      ctx.restore();
+    }
+  }
+
+  // 협동 위치 핑 3D 광선 기둥 (벽 너머에서도 동료 위치 파악 가능)
+  for (const ping of coopPings) {
+    const age = nowMs - ping.at;
+    if (age < 0 || age > 7500) continue;
+    const pBase = projectPoint3D(ping.x, ping.y, 0.1);
+    const pTop = projectPoint3D(ping.x, ping.y, 3.2);
+    if (pBase && pTop && pBase.depthZ < 90) {
+      const alpha = Math.max(0.15, 1 - age / 7500);
+      ctx.save();
+      ctx.strokeStyle = `rgba(99, 179, 237, ${(alpha * 0.78).toFixed(2)})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(pBase.sx, pBase.sy);
+      ctx.lineTo(pTop.sx, pTop.sy);
+      ctx.stroke();
+      ctx.font = 'bold 11px "Pretendard", sans-serif';
+      ctx.fillStyle = `rgba(235, 248, 255, ${alpha.toFixed(2)})`;
+      ctx.textAlign = 'center';
+      ctx.fillText(`📍 ${ping.senderName} (${Math.round(pBase.depthZ)}m)`, pTop.sx, pTop.sy - 8);
+      ctx.restore();
+    }
+  }
+
   // 5-G. 지옥·멸망 난이도 3D 글리치 괴물 렌더링 (심도 버퍼로 벽 뒤 완벽 차폐!)
   if (monster) {
     const mpCenter = projectPoint3D(monster.x, monster.y, 1.18);

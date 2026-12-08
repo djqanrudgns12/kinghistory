@@ -35,12 +35,63 @@ export function LobbyView() {
   const setCameraMode = useGameStore((s) => s.setCameraMode);
   const dominantHand = useGameStore((s) => s.dominantHand);
   const setDominantHand = useGameStore((s) => s.setDominantHand);
+  const coopRole = useGameStore((s) => s.coopRole);
+  const coopStatus = useGameStore((s) => s.coopStatus);
+  const coopRoomCode = useGameStore((s) => s.coopRoomCode);
+  const coopTransportKind = useGameStore((s) => s.coopTransportKind);
+  const coopError = useGameStore((s) => s.coopError);
+  const remotePartner = useGameStore((s) => s.remotePartner);
+  const createCoopRoom = useGameStore((s) => s.createCoopRoom);
+  const joinCoopRoom = useGameStore((s) => s.joinCoopRoom);
+  const leaveCoopRoom = useGameStore((s) => s.leaveCoopRoom);
+  const startCoopGameAsHost = useGameStore((s) => s.startCoopGameAsHost);
 
   const [name, setName] = useState(session?.learnerName ?? '역사 기록관');
   const [gender, setGender] = useState<CharacterGender>(session?.characterGender ?? 'MALE');
   const [difficulty, setDifficulty] = useState<GameDifficulty>(
     normalizeDifficulty(session?.difficulty)
   );
+  const [joinCodeInput, setJoinCodeInput] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const param = new URLSearchParams(window.location.search).get('room') ?? '';
+      return param.replace(/\D/g, '').slice(0, 6);
+    } catch {
+      return '';
+    }
+  });
+  const [copiedLabel, setCopiedLabel] = useState<'CODE' | 'LINK' | null>(null);
+
+  const buildCoopProfile = () => ({
+    name: name.trim() || '역사 기록관',
+    gender,
+    outfit: selectedOutfit,
+    difficulty,
+  });
+
+  const handleCreateRoom = () => {
+    createCoopRoom(buildCoopProfile());
+  };
+
+  const handleJoinRoom = () => {
+    joinCoopRoom(joinCodeInput, buildCoopProfile());
+  };
+
+  const handleCopyRoomCode = (mode: 'CODE' | 'LINK') => {
+    if (!coopRoomCode) return;
+    const text =
+      mode === 'LINK'
+        ? `${window.location.origin}${window.location.pathname}?room=${coopRoomCode}`
+        : coopRoomCode;
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopiedLabel(mode);
+      window.setTimeout(() => setCopiedLabel(null), 1800);
+    });
+  };
+
+  const formattedRoomCode = coopRoomCode
+    ? `${coopRoomCode.slice(0, 3)} ${coopRoomCode.slice(3)}`
+    : '';
 
   const handleStart = () => {
     const finalName = name.trim() || '역사 기록관';
@@ -705,8 +756,318 @@ export function LobbyView() {
           </div>
         </section>
 
-        {/* 우측: 단일 통합 대미궁 공식 브리핑 패널 */}
+        {/* 우측: 2인 협동 멀티플레이어 방번호 패널 + 단일 통합 대미궁 공식 브리핑 패널 */}
         <section style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* 🤝 2인 협동 모드 (방 만들기 · 6자리 방번호 입장) */}
+          <div
+            className="vault-panel vault-panel-ornate"
+            style={{
+              borderRadius: '10px',
+              padding: '20px 22px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+              borderColor:
+                coopStatus === 'CONNECTED'
+                  ? 'rgba(104, 211, 145, 0.72)'
+                  : coopRoomCode
+                  ? 'rgba(232, 197, 130, 0.65)'
+                  : 'rgba(185, 154, 94, 0.38)',
+              background:
+                'linear-gradient(165deg, rgba(24, 30, 42, 0.94) 0%, rgba(15, 16, 24, 0.97) 100%)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '10px',
+                borderBottom: '1px solid rgba(185, 154, 94, 0.2)',
+                paddingBottom: '10px',
+              }}
+            >
+              <div>
+                <div
+                  className="font-cinzel"
+                  style={{ fontSize: '0.66rem', letterSpacing: '0.18em', color: '#7CC4FA' }}
+                >
+                  2-PLAYER CO-OP · ROOM CODE
+                </div>
+                <h2
+                  className="font-serif-kr"
+                  style={{ fontSize: '1.14rem', fontWeight: 800, color: '#F7F3EA', marginTop: '2px' }}
+                >
+                  🤝 2인 협동 모드 (방번호 연결)
+                </h2>
+              </div>
+
+              <span
+                style={{
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  padding: '3px 9px',
+                  borderRadius: '999px',
+                  backgroundColor:
+                    coopStatus === 'CONNECTED'
+                      ? 'rgba(56, 161, 105, 0.22)'
+                      : coopStatus === 'WAITING' || coopStatus === 'CONNECTING'
+                      ? 'rgba(212, 155, 53, 0.2)'
+                      : 'rgba(124, 196, 250, 0.14)',
+                  border: `1px solid ${
+                    coopStatus === 'CONNECTED'
+                      ? '#68D391'
+                      : coopStatus === 'WAITING' || coopStatus === 'CONNECTING'
+                      ? '#E8C582'
+                      : 'rgba(124, 196, 250, 0.45)'
+                  }`,
+                  color:
+                    coopStatus === 'CONNECTED'
+                      ? '#9AE6B4'
+                      : coopStatus === 'WAITING' || coopStatus === 'CONNECTING'
+                      ? '#FAF089'
+                      : '#90CDF4',
+                }}
+              >
+                {coopStatus === 'CONNECTED'
+                  ? '● 2인 연결 완료'
+                  : coopStatus === 'WAITING'
+                  ? '● 방 대기 중'
+                  : coopStatus === 'CONNECTING' || coopStatus === 'CREATING'
+                  ? '● 연결 중...'
+                  : '2인 실시간 협동'}
+              </span>
+            </div>
+
+            {coopRole === 'NONE' || coopStatus === 'IDLE' || coopStatus === 'ERROR' ? (
+              <>
+                <p style={{ fontSize: '0.8rem', color: '#B5AEA0', lineHeight: 1.55, margin: 0 }}>
+                  6자리 <strong style={{ color: '#F3DFA2' }}>방번호</strong>를 생성해 친구에게 공유하거나,
+                  친구가 만든 방번호를 입력해 2명이 함께 수장고를 탐험·채굴·탈출할 수 있습니다.
+                </p>
+
+                <button
+                  type="button"
+                  className="btn-imperial"
+                  onClick={handleCreateRoom}
+                  style={{
+                    width: '100%',
+                    padding: '12px 16px',
+                    fontSize: '0.92rem',
+                  }}
+                >
+                  🏠 2인 방 만들기 (6자리 방번호 생성)
+                </button>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    marginTop: '2px',
+                  }}
+                >
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    className="vault-input tabular-nums"
+                    value={joinCodeInput}
+                    onChange={(e) => setJoinCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && joinCodeInput.length === 6) {
+                        handleJoinRoom();
+                      }
+                    }}
+                    placeholder="방번호 6자리 입력 (예: 482913)"
+                    style={{
+                      flex: 1,
+                      letterSpacing: '0.22em',
+                      fontWeight: 800,
+                      fontSize: '0.98rem',
+                      textAlign: 'center',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn-obsidian"
+                    onClick={handleJoinRoom}
+                    disabled={joinCodeInput.length !== 6}
+                    style={{
+                      padding: '11px 16px',
+                      fontSize: '0.86rem',
+                      fontWeight: 700,
+                      color: joinCodeInput.length === 6 ? '#9AE6B4' : '#7D776B',
+                      borderColor:
+                        joinCodeInput.length === 6 ? 'rgba(104, 211, 145, 0.65)' : undefined,
+                      opacity: joinCodeInput.length === 6 ? 1 : 0.55,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    🚪 방 입장
+                  </button>
+                </div>
+
+                {coopError && (
+                  <div
+                    style={{
+                      fontSize: '0.77rem',
+                      color: '#FEB2B2',
+                      backgroundColor: 'rgba(139, 38, 34, 0.28)',
+                      border: '1px solid rgba(242, 155, 150, 0.45)',
+                      borderRadius: '6px',
+                      padding: '8px 11px',
+                    }}
+                  >
+                    ⚠️ {coopError}
+                  </div>
+                )}
+              </>
+            ) : coopRole === 'HOST' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {/* 발급된 6자리 방번호 카드 */}
+                <div
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: '8px',
+                    backgroundColor: 'rgba(10, 12, 20, 0.92)',
+                    border: '1.5px solid rgba(232, 197, 130, 0.55)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <span style={{ fontSize: '0.72rem', color: '#B5AEA0' }}>
+                    친구에게 아래 6자리 방번호를 알려주세요
+                  </span>
+                  <div
+                    className="font-cinzel tabular-nums"
+                    style={{
+                      fontSize: '2.05rem',
+                      fontWeight: 900,
+                      letterSpacing: '0.24em',
+                      color: '#FAF089',
+                      textShadow: '0 0 18px rgba(246, 224, 94, 0.35)',
+                    }}
+                  >
+                    {formattedRoomCode}
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn-obsidian"
+                      onClick={() => handleCopyRoomCode('CODE')}
+                      style={{ padding: '6px 12px', fontSize: '0.76rem' }}
+                    >
+                      {copiedLabel === 'CODE' ? '✓ 방번호 복사됨' : '📋 방번호 복사'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-obsidian"
+                      onClick={() => handleCopyRoomCode('LINK')}
+                      style={{ padding: '6px 12px', fontSize: '0.76rem', color: '#90CDF4' }}
+                    >
+                      {copiedLabel === 'LINK' ? '✓ 초대 링크 복사됨' : '🔗 초대 링크 복사'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* 연결 상태 / 동료 정보 */}
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '6px',
+                    backgroundColor:
+                      coopStatus === 'CONNECTED'
+                        ? 'rgba(34, 84, 61, 0.28)'
+                        : 'rgba(28, 30, 42, 0.72)',
+                    border: `1px solid ${
+                      coopStatus === 'CONNECTED'
+                        ? 'rgba(104, 211, 145, 0.55)'
+                        : 'rgba(185, 154, 94, 0.28)'
+                    }`,
+                    fontSize: '0.8rem',
+                    color: coopStatus === 'CONNECTED' ? '#9AE6B4' : '#D4CFC3',
+                  }}
+                >
+                  {coopStatus === 'CONNECTED' && remotePartner ? (
+                    <span>
+                      ✅ 동료 <strong>[{remotePartner.name}]</strong> 입장 완료! (
+                      {coopTransportKind === 'P2P' ? '원격 P2P 연결' : '같은 브라우저 탭 연결'})
+                    </span>
+                  ) : (
+                    <span>
+                      ⏳ 동료 탐험가 입장 대기 중... (다른 기기 또는 같은 브라우저 새 탭에서 방번호 입력)
+                    </span>
+                  )}
+                </div>
+
+                {coopError && (
+                  <div style={{ fontSize: '0.74rem', color: '#FAF089' }}>ℹ️ {coopError}</div>
+                )}
+
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="btn-imperial"
+                    onClick={() => void startCoopGameAsHost(buildCoopProfile())}
+                    style={{ flex: 1, padding: '12px 14px', fontSize: '0.9rem' }}
+                  >
+                    {coopStatus === 'CONNECTED'
+                      ? '🚀 2인 협동 탐험 함께 시작하기'
+                      : '🚀 먼저 입장하기 (동료 중도 합류 가능)'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-obsidian"
+                    onClick={leaveCoopRoom}
+                    style={{ padding: '12px 14px', fontSize: '0.82rem', color: '#FEB2B2' }}
+                  >
+                    방 닫기
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: '8px',
+                    backgroundColor: 'rgba(10, 12, 20, 0.9)',
+                    border: `1px solid ${
+                      coopStatus === 'CONNECTED'
+                        ? 'rgba(104, 211, 145, 0.6)'
+                        : 'rgba(232, 197, 130, 0.45)'
+                    }`,
+                    fontSize: '0.84rem',
+                    color: coopStatus === 'CONNECTED' ? '#9AE6B4' : '#FAF089',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px',
+                  }}
+                >
+                  <div>
+                    방번호 <strong className="tabular-nums">{formattedRoomCode}</strong>
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: '#D4CFC3' }}>
+                    {coopStatus === 'CONNECTED'
+                      ? `✅ 방장 [${remotePartner?.name ?? '방장'}]의 방에 입장했습니다! 방장이 탐험을 시작하면 자동으로 함께 진입합니다.`
+                      : '🔄 방장과 연결하는 중입니다...'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-obsidian"
+                  onClick={leaveCoopRoom}
+                  style={{ padding: '9px 14px', fontSize: '0.8rem', color: '#FEB2B2', alignSelf: 'flex-end' }}
+                >
+                  방 나가기
+                </button>
+              </div>
+            )}
+          </div>
+
           <div
             style={{
               display: 'flex',

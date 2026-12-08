@@ -1235,12 +1235,12 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
   // 5대 랜드마크 입체 구조물
   pushIfVisible({
     id: 'ALTAR',
-    x0: roomLayout.altarPos.x - 3.2,
-    y0: roomLayout.altarPos.y - 0.95,
-    x1: roomLayout.altarPos.x + 3.2,
-    y1: roomLayout.altarPos.y + 0.95,
+    x0: roomLayout.altarPos.x - 2.45,
+    y0: roomLayout.altarPos.y - 0.78,
+    x1: roomLayout.altarPos.x + 2.45,
+    y1: roomLayout.altarPos.y + 0.78,
     zBottom: 0,
-    zTop: 1.08,
+    zTop: 0.94,
     isFullOpaqueWall: false,
     kind: 'ALTAR',
     sideR: 42,
@@ -1997,14 +1997,14 @@ export function renderFirstPersonScene(params: RenderFirstPersonParams): void {
     drawLandmarkTag(
       roomLayout.altarPos.x,
       roomLayout.altarPos.y,
-      1.62,
+      1.45,
       `시대 복원 대제단 (${occupiedCount}/10) [V]`,
       '#F3DFA2'
     );
 
     // 대제단 좌우 화로 불꽃 3D 광원
-    for (const offset of [-2.4, 2.4]) {
-      const fp = projectPoint3D(roomLayout.altarPos.x + offset, roomLayout.altarPos.y, 1.32);
+    for (const offset of [-1.85, 1.85]) {
+      const fp = projectPoint3D(roomLayout.altarPos.x + offset, roomLayout.altarPos.y, 1.18);
       if (fp && !fp.occludedByWall && fp.depthZ < 18) {
         const fr = Math.max(5, Math.min(24, fp.scale * (0.18 + pulse * 0.04)));
         const fg = ctx.createRadialGradient(fp.sx, fp.sy, 1, fp.sx, fp.sy, fr);

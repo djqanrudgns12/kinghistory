@@ -67,23 +67,21 @@ export interface NoiseEvent {
   kind: 'MINING' | 'SPRINT' | 'DASH' | 'JUMP';
 }
 
-const PATROL_ANCHORS: Array<{ x: number; y: number }> = [
-  { x: 46, y: 53.5 },
-  { x: 84, y: 53.5 },
-  { x: 121, y: 53.5 },
-  { x: 158, y: 53.5 },
-  { x: 194, y: 53.5 },
-  { x: 194, y: 82.0 },
-  { x: 194, y: 108.0 },
-  { x: 156, y: 108.0 },
-  { x: 121, y: 118.0 },
-  { x: 86, y: 108.0 },
-  { x: 48, y: 108.0 },
-  { x: 48, y: 82.0 },
-  { x: 70, y: 80.0 },
-  { x: 170, y: 78.0 },
-  { x: 121, y: 34.0 },
-  { x: 121, y: 82.0 },
+// 240m × 170m 미궁의 어느 무작위 방 배치에서도 항시 개방되어 있는 핵심 대회랑·대광장 순찰 앵커
+const CORE_CORRIDOR_PATROL_ANCHORS: Array<{ x: number; y: number }> = [
+  { x: 45.5, y: 53.5 },
+  { x: 93.5, y: 53.5 },
+  { x: 121.0, y: 53.5 },
+  { x: 148.0, y: 53.5 },
+  { x: 196.0, y: 53.5 },
+  { x: 196.0, y: 80.0 },
+  { x: 196.0, y: 108.5 },
+  { x: 148.0, y: 108.5 },
+  { x: 121.0, y: 108.5 },
+  { x: 93.5, y: 108.5 },
+  { x: 45.5, y: 108.5 },
+  { x: 45.5, y: 80.0 },
+  { x: 121.0, y: 82.0 },
 ];
 
 export const MONSTER_WALL_RADIUS = 0.54;
@@ -98,7 +96,8 @@ export function monsterCollidesWithWall(
   y: number,
   roomLayout: RoomLayout,
   isExitRoomUnlocked: boolean,
-  radius = MONSTER_WALL_RADIUS
+  radius = MONSTER_WALL_RADIUS,
+  isSecretRoom26Unlocked = false
 ): boolean {
   if (
     x < 3.5 ||
@@ -133,7 +132,69 @@ export function monsterCollidesWithWall(
     }
   }
 
+  if (!isSecretRoom26Unlocked && roomLayout.secretRoomDoorBounds) {
+    const d = roomLayout.secretRoomDoorBounds;
+    const cx = Math.max(d.x, Math.min(x, d.x + d.w));
+    const cy = Math.max(d.y, Math.min(y, d.y + d.h));
+    const dx = x - cx;
+    const dy = y - cy;
+    if (dx * dx + dy * dy < rSq) {
+      return true;
+    }
+  }
+
   return false;
+}
+
+/**
+ * 현재 동적 방 배치에 맞춰 안전하게 도달 가능한 순찰 앵커 목록 생성 (잠긴 방·벽 내부 자동 제외)
+ */
+function buildDynamicPatrolAnchors(
+  roomLayout: RoomLayout,
+  isExitRoomUnlocked: boolean,
+  isSecretRoom26Unlocked = false
+): Array<{ x: number; y: number }> {
+  const anchors: Array<{ x: number; y: number }> = [];
+  for (const a of CORE_CORRIDOR_PATROL_ANCHORS) {
+    if (
+      !monsterCollidesWithWall(
+        a.x,
+        a.y,
+        roomLayout,
+        isExitRoomUnlocked,
+        MONSTER_WALL_RADIUS + 0.15,
+        isSecretRoom26Unlocked
+      )
+    ) {
+      anchors.push(a);
+    }
+  }
+  // 무작위 배치된 개방 코어 성소 3곳(대제단·공작소·도서관)의 문 앞/중앙 지점도 동적으로 순찰 포함
+  for (const r of roomLayout.rooms || []) {
+    if (r.isLockedExitRoom || r.isLockedSecretRoom) continue;
+    if (
+      r.id !== 'ROOM_CORE_ALTAR' &&
+      r.id !== 'ROOM_CORE_WORKSHOP' &&
+      r.id !== 'ROOM_CORE_LIBRARY'
+    ) {
+      continue;
+    }
+    const cx = Math.round((r.x + r.w * 0.5) * 10) / 10;
+    const cy = Math.round((r.y + r.h * 0.5) * 10) / 10;
+    if (
+      !monsterCollidesWithWall(
+        cx,
+        cy,
+        roomLayout,
+        isExitRoomUnlocked,
+        MONSTER_WALL_RADIUS + 0.2,
+        isSecretRoom26Unlocked
+      )
+    ) {
+      anchors.push({ x: cx, y: cy });
+    }
+  }
+  return anchors.length > 0 ? anchors : CORE_CORRIDOR_PATROL_ANCHORS;
 }
 
 /**
@@ -145,7 +206,8 @@ export function hasMonsterLineOfSight(
   x1: number,
   y1: number,
   roomLayout: RoomLayout,
-  isExitRoomUnlocked: boolean
+  isExitRoomUnlocked: boolean,
+  isSecretRoom26Unlocked = false
 ): boolean {
   const dist = Math.hypot(x1 - x0, y1 - y0);
   if (dist < 0.25) return true;
@@ -154,7 +216,16 @@ export function hasMonsterLineOfSight(
     const t = i / steps;
     const px = x0 + (x1 - x0) * t;
     const py = y0 + (y1 - y0) * t;
-    if (monsterCollidesWithWall(px, py, roomLayout, isExitRoomUnlocked, 0.24)) {
+    if (
+      monsterCollidesWithWall(
+        px,
+        py,
+        roomLayout,
+        isExitRoomUnlocked,
+        0.24,
+        isSecretRoom26Unlocked
+      )
+    ) {
       return false;
     }
   }
@@ -166,7 +237,8 @@ export function hasMonsterLineOfSight(
  */
 export function buildMonsterNavGrid(
   roomLayout: RoomLayout,
-  isExitRoomUnlocked: boolean
+  isExitRoomUnlocked: boolean,
+  isSecretRoom26Unlocked = false
 ): MonsterNavGrid {
   const cellSize = 2.0;
   const cols = Math.ceil(roomLayout.mapWidthMeters / cellSize);
@@ -177,7 +249,16 @@ export function buildMonsterNavGrid(
     const wy = (r + 0.5) * cellSize;
     for (let c = 0; c < cols; c++) {
       const wx = (c + 0.5) * cellSize;
-      if (monsterCollidesWithWall(wx, wy, roomLayout, isExitRoomUnlocked, 0.66)) {
+      if (
+        monsterCollidesWithWall(
+          wx,
+          wy,
+          roomLayout,
+          isExitRoomUnlocked,
+          0.66,
+          isSecretRoom26Unlocked
+        )
+      ) {
         blocked[r * cols + c] = 1;
       }
     }
@@ -465,19 +546,21 @@ export function findNearestLantern(
  * 초기 글리치 괴물 생성 (플레이어 시작 지점에서 벽 너머 안전한 북측 대회랑 거점에 배치)
  */
 export function createInitialGlitchMonster(roomLayout: RoomLayout): GlitchMonsterState {
+  const patrolAnchors = buildDynamicPatrolAnchors(roomLayout, false, false);
   const candidates = [
     { x: 121.0, y: 53.5 },
-    { x: 96.0, y: 53.5 },
-    { x: 146.0, y: 53.5 },
-    { x: 121.0, y: 112.0 },
+    { x: 93.5, y: 53.5 },
+    { x: 148.0, y: 53.5 },
+    { x: 121.0, y: 108.5 },
   ];
   let spawn = candidates[0];
   for (const c of candidates) {
-    if (!monsterCollidesWithWall(c.x, c.y, roomLayout, false, MONSTER_WALL_RADIUS)) {
+    if (!monsterCollidesWithWall(c.x, c.y, roomLayout, false, MONSTER_WALL_RADIUS, false)) {
       spawn = c;
       break;
     }
   }
+  const initialTarget = patrolAnchors[2 % patrolAnchors.length] ?? spawn;
 
   return {
     x: spawn.x,
@@ -485,8 +568,8 @@ export function createInitialGlitchMonster(roomLayout: RoomLayout): GlitchMonste
     vx: 0,
     vy: 0,
     state: 'PATROL',
-    targetX: PATROL_ANCHORS[2].x,
-    targetY: PATROL_ANCHORS[2].y,
+    targetX: initialTarget.x,
+    targetY: initialTarget.y,
     fleeUntil: 0,
     stunnedUntil: 0,
     lastSeenPlayerAt: 0,
@@ -501,7 +584,7 @@ export function createInitialGlitchMonster(roomLayout: RoomLayout): GlitchMonste
     heardNoiseY: spawn.y,
     waypoints: [],
     lastPathAt: 0,
-    patrolIndex: 2,
+    patrolIndex: 2 % patrolAnchors.length,
     stuckTicks: 0,
     thoughtLabel: '🕸️ 수장고 포위 순찰',
   };
@@ -511,6 +594,7 @@ export function createInitialGlitchMonster(roomLayout: RoomLayout): GlitchMonste
  * 플레이어가 있는 구역 주변의 가장 전략적인 순찰 지점을 선택 (디렉터 압박 AI)
  */
 function pickSmartPatrolAnchor(
+  patrolAnchors: Array<{ x: number; y: number }>,
   monsterX: number,
   monsterY: number,
   playerX: number,
@@ -520,12 +604,12 @@ function pickSmartPatrolAnchor(
   isApocalypse: boolean
 ): { index: number; x: number; y: number } {
   const distToPlayer = Math.hypot(playerX - monsterX, playerY - monsterY);
-  let bestIdx = (prevIndex + 1) % PATROL_ANCHORS.length;
+  let bestIdx = (prevIndex + 1) % patrolAnchors.length;
   let bestScore = -1e9;
 
-  for (let i = 0; i < PATROL_ANCHORS.length; i++) {
+  for (let i = 0; i < patrolAnchors.length; i++) {
     if (i === prevIndex) continue;
-    const a = PATROL_ANCHORS[i];
+    const a = patrolAnchors[i];
     const dFromMonster = Math.hypot(a.x - monsterX, a.y - monsterY);
     if (dFromMonster < 10) continue;
 
@@ -550,7 +634,7 @@ function pickSmartPatrolAnchor(
     }
   }
 
-  return { index: bestIdx, x: PATROL_ANCHORS[bestIdx].x, y: PATROL_ANCHORS[bestIdx].y };
+  return { index: bestIdx, x: patrolAnchors[bestIdx].x, y: patrolAnchors[bestIdx].y };
 }
 
 /**
@@ -569,6 +653,7 @@ export function stepGlitchMonster(params: {
   roomLayout: RoomLayout;
   navGrid: MonsterNavGrid;
   isExitRoomUnlocked: boolean;
+  isSecretRoom26Unlocked?: boolean;
   lanterns: SafeLanternPoint[];
   baseSpeed: number;
   fleeSpeed: number;
@@ -596,6 +681,7 @@ export function stepGlitchMonster(params: {
     roomLayout,
     navGrid,
     isExitRoomUnlocked,
+    isSecretRoom26Unlocked = false,
     lanterns,
     baseSpeed,
     fleeSpeed,
@@ -603,6 +689,12 @@ export function stepGlitchMonster(params: {
     now,
     dtSeconds,
   } = params;
+
+  const patrolAnchors = buildDynamicPatrolAnchors(
+    roomLayout,
+    isExitRoomUnlocked,
+    isSecretRoom26Unlocked
+  );
 
   const clampedDt = Math.min(0.05, Math.max(0.001, dtSeconds));
   const next: GlitchMonsterState = {
@@ -640,9 +732,9 @@ export function stepGlitchMonster(params: {
 
     const repelOrigin =
       isMonsterInLanternGlow && monsterLantern ? monsterLantern.lantern : playerLantern?.lantern;
-    let bestAnchor = PATROL_ANCHORS[0];
+    let bestAnchor = patrolAnchors[0];
     let bestScore = -1e9;
-    for (const anchor of PATROL_ANCHORS) {
+    for (const anchor of patrolAnchors) {
       const anchorLantern = findNearestLantern(anchor.x, anchor.y, lanterns);
       const safeFromLantern = anchorLantern ? anchorLantern.dist : 30;
       const distFromRepel = repelOrigin
@@ -683,7 +775,8 @@ export function stepGlitchMonster(params: {
       playerX,
       playerY,
       roomLayout,
-      isExitRoomUnlocked
+      isExitRoomUnlocked,
+      isSecretRoom26Unlocked
     );
 
     if (isPlayerHiding) {
@@ -707,6 +800,7 @@ export function stepGlitchMonster(params: {
           next.state = 'PATROL';
           next.thoughtLabel = '🕸️ 대상 소실 · 재순찰';
           const nextAnchor = pickSmartPatrolAnchor(
+            patrolAnchors,
             next.x,
             next.y,
             playerX,
@@ -733,7 +827,16 @@ export function stepGlitchMonster(params: {
           const orbitAng = now * 0.0022;
           const ox = playerX + Math.cos(orbitAng) * 2.5;
           const oy = playerY + Math.sin(orbitAng) * 2.5;
-          if (!monsterCollidesWithWall(ox, oy, roomLayout, isExitRoomUnlocked)) {
+          if (
+            !monsterCollidesWithWall(
+              ox,
+              oy,
+              roomLayout,
+              isExitRoomUnlocked,
+              MONSTER_WALL_RADIUS,
+              isSecretRoom26Unlocked
+            )
+          ) {
             next.targetX = ox;
             next.targetY = oy;
             next.waypoints = [{ x: ox, y: oy }];
@@ -778,7 +881,14 @@ export function stepGlitchMonster(params: {
         const predY = playerY + playerVelY * leadSec;
         const canUsePred =
           distToPlayer > 3.6 &&
-          !monsterCollidesWithWall(predX, predY, roomLayout, isExitRoomUnlocked, 0.7) &&
+          !monsterCollidesWithWall(
+            predX,
+            predY,
+            roomLayout,
+            isExitRoomUnlocked,
+            0.7,
+            isSecretRoom26Unlocked
+          ) &&
           !(findNearestLantern(predX, predY, lanterns)?.dist ?? 99 < SAFE_LANTERN_MONSTER_RADIUS);
 
         const chaseGoalX = canUsePred ? predX : playerX;
@@ -796,7 +906,8 @@ export function stepGlitchMonster(params: {
           chaseGoalX,
           chaseGoalY,
           roomLayout,
-          isExitRoomUnlocked
+          isExitRoomUnlocked,
+          isSecretRoom26Unlocked
         );
         let directHitsLantern = false;
         if (directClearOfWalls && lanterns.length > 0) {
@@ -835,12 +946,16 @@ export function stepGlitchMonster(params: {
           next.searchUntil = now + (isApocalypse ? 8500 : 6500);
           const projX = next.lastSeenX + next.lastSeenVelX * 1.1;
           const projY = next.lastSeenY + next.lastSeenVelY * 1.1;
-          const searchGoalX = !monsterCollidesWithWall(projX, projY, roomLayout, isExitRoomUnlocked, 0.7)
-            ? projX
-            : next.lastSeenX;
-          const searchGoalY = !monsterCollidesWithWall(projX, projY, roomLayout, isExitRoomUnlocked, 0.7)
-            ? projY
-            : next.lastSeenY;
+          const canProj = !monsterCollidesWithWall(
+            projX,
+            projY,
+            roomLayout,
+            isExitRoomUnlocked,
+            0.7,
+            isSecretRoom26Unlocked
+          );
+          const searchGoalX = canProj ? projX : next.lastSeenX;
+          const searchGoalY = canProj ? projY : next.lastSeenY;
           next.targetX = searchGoalX;
           next.targetY = searchGoalY;
           next.thoughtLabel = '🔍 마지막 목격 지점 추적 중!';
@@ -906,6 +1021,7 @@ export function stepGlitchMonster(params: {
       const distToTarget = Math.hypot(next.targetX - next.x, next.targetY - next.y);
       if (distToTarget < 2.6 || next.waypoints.length === 0) {
         const picked = pickSmartPatrolAnchor(
+          patrolAnchors,
           next.x,
           next.y,
           playerX,
@@ -1001,26 +1117,80 @@ export function stepGlitchMonster(params: {
 
     for (let s = 0; s < subSteps; s++) {
       const candX = curX + ux * subDist;
-      if (!monsterCollidesWithWall(candX, curY, roomLayout, isExitRoomUnlocked)) {
+      if (
+        !monsterCollidesWithWall(
+          candX,
+          curY,
+          roomLayout,
+          isExitRoomUnlocked,
+          MONSTER_WALL_RADIUS,
+          isSecretRoom26Unlocked
+        )
+      ) {
         curX = candX;
       } else if (Math.abs(uy) < 0.35) {
         // 문틀 모서리에 살짝 걸렸을 때 열린 방향으로 자동 슬라이드 보정
         const slide = subDist * 0.75;
-        if (!monsterCollidesWithWall(curX, curY + slide, roomLayout, isExitRoomUnlocked)) {
+        if (
+          !monsterCollidesWithWall(
+            curX,
+            curY + slide,
+            roomLayout,
+            isExitRoomUnlocked,
+            MONSTER_WALL_RADIUS,
+            isSecretRoom26Unlocked
+          )
+        ) {
           curY += slide;
-        } else if (!monsterCollidesWithWall(curX, curY - slide, roomLayout, isExitRoomUnlocked)) {
+        } else if (
+          !monsterCollidesWithWall(
+            curX,
+            curY - slide,
+            roomLayout,
+            isExitRoomUnlocked,
+            MONSTER_WALL_RADIUS,
+            isSecretRoom26Unlocked
+          )
+        ) {
           curY -= slide;
         }
       }
 
       const candY = curY + uy * subDist;
-      if (!monsterCollidesWithWall(curX, candY, roomLayout, isExitRoomUnlocked)) {
+      if (
+        !monsterCollidesWithWall(
+          curX,
+          candY,
+          roomLayout,
+          isExitRoomUnlocked,
+          MONSTER_WALL_RADIUS,
+          isSecretRoom26Unlocked
+        )
+      ) {
         curY = candY;
       } else if (Math.abs(ux) < 0.35) {
         const slide = subDist * 0.75;
-        if (!monsterCollidesWithWall(curX + slide, curY, roomLayout, isExitRoomUnlocked)) {
+        if (
+          !monsterCollidesWithWall(
+            curX + slide,
+            curY,
+            roomLayout,
+            isExitRoomUnlocked,
+            MONSTER_WALL_RADIUS,
+            isSecretRoom26Unlocked
+          )
+        ) {
           curX += slide;
-        } else if (!monsterCollidesWithWall(curX - slide, curY, roomLayout, isExitRoomUnlocked)) {
+        } else if (
+          !monsterCollidesWithWall(
+            curX - slide,
+            curY,
+            roomLayout,
+            isExitRoomUnlocked,
+            MONSTER_WALL_RADIUS,
+            isSecretRoom26Unlocked
+          )
+        ) {
           curX -= slide;
         }
       }
@@ -1064,7 +1234,15 @@ export function stepGlitchMonster(params: {
     next.state !== 'FLEE' &&
     next.state !== 'STALK_WARDROBE' &&
     finalDist <= 1.48 &&
-    hasMonsterLineOfSight(next.x, next.y, playerX, playerY, roomLayout, isExitRoomUnlocked)
+    hasMonsterLineOfSight(
+      next.x,
+      next.y,
+      playerX,
+      playerY,
+      roomLayout,
+      isExitRoomUnlocked,
+      isSecretRoom26Unlocked
+    )
   ) {
     hitPlayerNow = true;
     next.stunnedUntil = now + 1500;

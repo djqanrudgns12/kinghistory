@@ -1880,10 +1880,10 @@ export class SpawnStageObjectsUseCase {
     const altarCenterY = Math.round((altarRect.y + 10.2) * 10) / 10;
     const altarPos = new Coordinate2D(altarCenterX, altarCenterY);
     const altarBounds: WallSegment = {
-      x: Math.round((altarCenterX - 4.2) * 10) / 10,
-      y: Math.round((altarCenterY - 1.1) * 10) / 10,
-      w: 8.4,
-      h: 2.2,
+      x: Math.round((altarCenterX - 3.2) * 10) / 10,
+      y: Math.round((altarCenterY - 0.9) * 10) / 10,
+      w: 6.4,
+      h: 1.8,
     };
 
     const wbCenterX = Math.round((wsRect.x + wsRect.w * 0.5) * 10) / 10;

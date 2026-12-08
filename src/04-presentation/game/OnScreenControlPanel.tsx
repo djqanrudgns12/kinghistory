@@ -383,7 +383,7 @@ export function OnScreenControlPanel({
         tryExitGate();
       } else {
         setNotification(
-          '🚪 중앙 로비 남쪽 [황실 봉인 출구실] 잠금문 앞으로 이동해 열쇠를 사용하세요!'
+          '🚪 미궁 어딘가의 [⑫ 황실 봉인 출구실] 잠금문 앞으로 이동해 열쇠를 사용하세요!'
         );
       }
       return;
@@ -414,7 +414,7 @@ export function OnScreenControlPanel({
           tryExitGate();
         } else {
           setNotification(
-            '🚪 남쪽 [황실 봉인 출구실] 잠금문 앞으로 이동한 뒤 열쇠를 클릭하거나 [V] 키를 누르세요!'
+            '🚪 [⑫ 황실 봉인 출구실] 잠금문 앞으로 이동한 뒤 열쇠를 클릭하거나 [V] 키를 누르세요!'
           );
         }
       } else if (item.itemType === 'SECRET_REWARD') {

@@ -107,15 +107,15 @@ export function AltarModal() {
         className="vault-panel vault-panel-ornate vault-modal-panel"
         style={{
           width: '100%',
-          maxWidth: '940px',
-          maxHeight: '92vh',
+          maxWidth: '740px',
+          maxHeight: '86vh',
           overflowY: 'auto',
           borderRadius: '2px',
-          padding: '28px 32px',
+          padding: '18px 22px',
           color: '#F4F0E8',
           display: 'flex',
           flexDirection: 'column',
-          gap: '18px',
+          gap: '12px',
         }}
       >
         {/* 상단 헤더 */}
@@ -124,18 +124,18 @@ export function AltarModal() {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'flex-start',
-            paddingBottom: '14px',
+            paddingBottom: '10px',
             borderBottom: '1px solid rgba(185, 154, 94, 0.18)',
           }}
         >
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '5px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
               <span
                 className="font-cinzel"
                 style={{
-                  fontSize: '0.68rem',
-                  letterSpacing: '0.16em',
-                  padding: '2px 8px',
+                  fontSize: '0.62rem',
+                  letterSpacing: '0.14em',
+                  padding: '2px 7px',
                   background: 'rgba(200, 168, 107, 0.14)',
                   color: '#D5B67A',
                   borderRadius: '3px',
@@ -145,7 +145,7 @@ export function AltarModal() {
               >
                 UNIFIED SANCTUARY ALTAR · 10 ERAS
               </span>
-              <span style={{ fontSize: '0.78rem', color: '#969084' }}>
+              <span style={{ fontSize: '0.73rem', color: '#969084' }}>
                 규율:{' '}
                 <strong style={{ color: getDifficultyConfig(session.difficulty).color }}>
                   {getDifficultyConfig(session.difficulty).label} 모드
@@ -155,7 +155,7 @@ export function AltarModal() {
             </div>
             <h2
               className="font-serif-kr"
-              style={{ fontSize: '1.38rem', fontWeight: 800, color: '#F7F3EA' }}
+              style={{ fontSize: '1.12rem', fontWeight: 800, color: '#F7F3EA' }}
             >
               10대 시대 통합 대제단 — 오천 년 연대기 봉안
             </h2>
@@ -165,7 +165,7 @@ export function AltarModal() {
             type="button"
             className="btn-obsidian"
             onClick={closeModal}
-            style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+            style={{ padding: '5px 10px', fontSize: '0.75rem' }}
           >
             닫기 <kbd className="keycap">ESC</kbd>
           </button>
@@ -175,13 +175,13 @@ export function AltarModal() {
         <div
           style={{
             background: 'rgba(11, 11, 15, 0.72)',
-            padding: '12px 16px',
+            padding: '8px 12px',
             borderRadius: '6px',
             border: '1px solid rgba(185, 154, 94, 0.18)',
             borderLeft: '3px solid #C8A86B',
-            fontSize: '0.85rem',
+            fontSize: '0.77rem',
             color: '#CFC9BC',
-            lineHeight: 1.55,
+            lineHeight: 1.45,
           }}
         >
           10개 시대 전시관에서 감정 완료한 진품 유물·위인을 <strong>마우스/터치로 직접 드래그</strong>하여 각 시대 비문 좌대(I ~ VIII: 석기시대~일제강점기, IX: 만고의 위인, X: 불멸의 국보)에 봉안하십시오. (모조품·반역 인물 함정 주의!)
@@ -192,7 +192,7 @@ export function AltarModal() {
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
-            gap: '10px',
+            gap: '8px',
           }}
         >
           {UNIFIED_ALTAR_PEDESTALS.map((spec, i) => {
@@ -208,33 +208,33 @@ export function AltarModal() {
                 className={`select-card ${placed ? 'is-active' : ''}`}
                 onClick={() => handleSlotClick(i)}
                 style={{
-                  padding: '12px',
+                  padding: '8px 9px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '8px',
-                  minHeight: '144px',
+                  gap: '5px',
+                  minHeight: '100px',
                   borderColor: isDragHovered
                     ? '#D49B35'
                     : isReadyToPlace && !placed
                     ? 'rgba(127, 216, 162, 0.5)'
                     : undefined,
-                  boxShadow: isDragHovered ? '0 0 18px rgba(212, 155, 53, 0.38)' : undefined,
+                  boxShadow: isDragHovered ? '0 0 14px rgba(212, 155, 53, 0.38)' : undefined,
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px' }}>
                   <span
                     className="font-cinzel"
                     style={{
-                      fontSize: '0.66rem',
+                      fontSize: '0.62rem',
                       fontWeight: 700,
-                      letterSpacing: '0.06em',
+                      letterSpacing: '0.04em',
                       color: placed ? '#E8D5AE' : '#C8A86B',
                     }}
                   >
                     {spec.roman} · {spec.eraLabel}
                   </span>
                   {placed && (
-                    <span style={{ fontSize: '0.68rem', color: '#9E988C', flexShrink: 0 }}>해제 ×</span>
+                    <span style={{ fontSize: '0.64rem', color: '#9E988C', flexShrink: 0 }}>해제 ×</span>
                   )}
                 </div>
 
@@ -243,7 +243,7 @@ export function AltarModal() {
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '5px',
+                      gap: '3px',
                       justifyContent: 'center',
                       flex: 1,
                       textAlign: 'center',
@@ -252,20 +252,20 @@ export function AltarModal() {
                     <span
                       className="font-cinzel"
                       style={{
-                        fontSize: '0.62rem',
+                        fontSize: '0.58rem',
                         color: placed.category === 'FIGURE' ? '#A5B4FC' : '#D5B67A',
-                        letterSpacing: '0.08em',
+                        letterSpacing: '0.06em',
                       }}
                     >
                       {placed.category === 'FIGURE' ? 'FIGURE · 인물' : 'ARTIFACT · 유물'}
                     </span>
                     <strong
                       className="font-serif-kr"
-                      style={{ fontSize: '0.9rem', color: '#F7F3EA', lineHeight: 1.3 }}
+                      style={{ fontSize: '0.82rem', color: '#F7F3EA', lineHeight: 1.25 }}
                     >
                       {placed.nameKo}
                     </strong>
-                    <span style={{ fontSize: '0.68rem', color: '#7FD8A2', marginTop: '2px' }}>
+                    <span style={{ fontSize: '0.64rem', color: '#7FD8A2', marginTop: '1px' }}>
                       봉안됨
                     </span>
                   </div>
@@ -274,17 +274,17 @@ export function AltarModal() {
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '6px',
+                      gap: '4px',
                       justifyContent: 'space-between',
                       flex: 1,
                     }}
                   >
-                    <span style={{ fontSize: '0.72rem', color: '#969084', lineHeight: 1.45 }}>
+                    <span style={{ fontSize: '0.67rem', color: '#969084', lineHeight: 1.35 }}>
                       {spec.hint}
                     </span>
                     <span
                       style={{
-                        fontSize: '0.68rem',
+                        fontSize: '0.64rem',
                         color: isReadyToPlace ? '#7FD8A2' : '#5E5B54',
                         textAlign: 'right',
                       }}
@@ -304,27 +304,27 @@ export function AltarModal() {
             background: 'rgba(11, 11, 15, 0.78)',
             borderRadius: '8px',
             border: '1px solid rgba(255, 255, 255, 0.07)',
-            padding: '15px 18px',
+            padding: '10px 14px',
             display: 'flex',
             flexDirection: 'column',
-            gap: '10px',
+            gap: '8px',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#E6E0D4' }}>
+            <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#E6E0D4' }}>
               수집한 사료 보관함 ({availableInventoryObjects.length})
             </span>
-            <span style={{ fontSize: '0.75rem', color: '#8E887C' }}>
+            <span style={{ fontSize: '0.7rem', color: '#8E887C' }}>
               좌대로 드래그하여 놓거나, 클릭 선택 후 좌대 클릭
             </span>
           </div>
 
           {availableInventoryObjects.length === 0 ? (
-            <div style={{ fontSize: '0.82rem', color: '#7A756B', padding: '14px 0', textAlign: 'center' }}>
+            <div style={{ fontSize: '0.76rem', color: '#7A756B', padding: '10px 0', textAlign: 'center' }}>
               아직 감정 완료된 유물·위인이 없습니다. 미궁 내부의 메달리온을 조사하여 퀴즈를 해결하십시오.
             </div>
           ) : (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
               {availableInventoryObjects.map((obj) => {
                 const isSelected = selectedInventoryItemId === obj.objectId;
                 const isPlaced = placedObjectIds.has(obj.objectId);
@@ -347,11 +347,11 @@ export function AltarModal() {
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '8px',
-                      minHeight: '44px',
-                      padding: '8px 13px',
+                      gap: '6px',
+                      minHeight: '34px',
+                      padding: '5px 10px',
                       color: isPlaced ? '#757066' : '#F4F0E8',
-                      fontSize: '0.82rem',
+                      fontSize: '0.76rem',
                       opacity: isPlaced ? 0.52 : 1,
                       cursor: 'grab',
                       touchAction: 'none',
@@ -359,14 +359,14 @@ export function AltarModal() {
                   >
                     <span
                       style={{
-                        width: '6px',
-                        height: '6px',
+                        width: '5px',
+                        height: '5px',
                         borderRadius: '50%',
                         backgroundColor: obj.category === 'FIGURE' ? '#D5B67A' : '#C8A86B',
                       }}
                     />
                     <span style={{ fontWeight: 600 }}>{obj.nameKo}</span>
-                    {isPlaced && <span style={{ fontSize: '0.68rem' }}>(봉안 중)</span>}
+                    {isPlaced && <span style={{ fontSize: '0.64rem' }}>(봉안 중)</span>}
                   </button>
                 );
               })}
@@ -382,13 +382,13 @@ export function AltarModal() {
               left: draggingObj.x,
               top: draggingObj.y,
               transform: 'translate(-50%, -50%)',
-              padding: '8px 14px',
+              padding: '6px 11px',
               backgroundColor: '#202026',
               border: '1.5px solid #B99A5E',
               borderRadius: '8px',
-              boxShadow: '0 14px 32px rgba(0, 0, 0, 0.9)',
+              boxShadow: '0 10px 24px rgba(0, 0, 0, 0.9)',
               color: '#F4F0E8',
-              fontSize: '0.84rem',
+              fontSize: '0.78rem',
               fontWeight: 700,
               pointerEvents: 'none',
               zIndex: 130,
@@ -402,15 +402,15 @@ export function AltarModal() {
         {lastAltarResult && (
           <div
             style={{
-              padding: '13px 16px',
+              padding: '9px 12px',
               borderRadius: '6px',
               background: lastAltarResult.isFullyCorrect
                 ? 'rgba(78, 159, 110, 0.14)'
                 : 'rgba(200, 82, 75, 0.14)',
               border: `1px solid ${lastAltarResult.isFullyCorrect ? '#5AB37E' : '#D6655E'}`,
               color: lastAltarResult.isFullyCorrect ? '#9AE6B4' : '#F4B4AF',
-              fontSize: '0.88rem',
-              lineHeight: 1.55,
+              fontSize: '0.8rem',
+              lineHeight: 1.45,
             }}
           >
             {lastAltarResult.message}
@@ -419,15 +419,15 @@ export function AltarModal() {
 
         {/* 하단 액션 */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span className="font-cinzel tabular-nums" style={{ fontSize: '0.8rem', color: '#9E988C' }}>
+          <span className="font-cinzel tabular-nums" style={{ fontSize: '0.75rem', color: '#9E988C' }}>
             PLACED {occupiedCount} / 10
           </span>
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: '8px' }}>
             <button
               type="button"
               className="btn-obsidian"
               onClick={closeModal}
-              style={{ padding: '11px 18px', fontSize: '0.86rem' }}
+              style={{ padding: '8px 14px', fontSize: '0.8rem' }}
             >
               닫기
             </button>
@@ -435,7 +435,7 @@ export function AltarModal() {
               type="button"
               className="btn-imperial"
               onClick={() => verifyAltar()}
-              style={{ padding: '11px 26px', fontSize: '0.92rem' }}
+              style={{ padding: '8px 18px', fontSize: '0.84rem' }}
             >
               시대 질서 검증하기
             </button>

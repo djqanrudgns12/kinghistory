@@ -53,7 +53,11 @@ export function StaminaHud() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isHidden, setIsHidden] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem('stamina_hud_hidden') === '1';
+      const saved = window.localStorage.getItem('stamina_hud_hidden');
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+      // 모바일 좁거나 낮은 화면에서는 시야 확보를 위해 기본 접힘(미니 알약 바) 상태로 시작
+      return window.innerWidth <= 768 || window.innerHeight <= 520;
     } catch {
       return false;
     }
@@ -144,7 +148,7 @@ export function StaminaHud() {
         }}
       >
         <span>⚡</span>
-        <span>조작 HUD 보기</span>
+        <span>조작 HUD</span>
         <span
           className="tabular-nums"
           style={{
@@ -157,6 +161,24 @@ export function StaminaHud() {
         >
           {Math.round(pct)}%
         </span>
+        {diffCfg.hasMonster && (
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '2px',
+              color: '#FF3B6B',
+              fontSize: '0.72rem',
+            }}
+          >
+            {'♥'.repeat(Math.max(0, playerHp))}
+          </span>
+        )}
+        {isMonsterNear && (
+          <span className="tabular-nums" style={{ color: '#FF5C8A', fontSize: '0.68rem' }}>
+            ⚠{monsterDist}m
+          </span>
+        )}
       </button>
     );
   }

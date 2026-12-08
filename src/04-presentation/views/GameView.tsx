@@ -60,8 +60,9 @@ export function GameView() {
 
   // 모바일·터치 기기 자동 감지 (화면 폭 ≤ 960px 또는 터치 포인터 환경에서 가상 조이스틱 자동 활성, 언제든 수동 전환 가능)
   const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth <= 680 : false
+    typeof window !== 'undefined' ? window.innerWidth <= 720 || window.innerHeight <= 520 : false
   );
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [isJoystickMode, setIsJoystickMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
@@ -71,11 +72,31 @@ export function GameView() {
 
   useEffect(() => {
     const handleResize = () => {
-      setIsCompactViewport(window.innerWidth <= 680);
+      setIsCompactViewport(window.innerWidth <= 720 || window.innerHeight <= 520);
+    };
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
     };
     window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      document.removeEventListener('fullscreenchange', handleFsChange);
+    };
   }, []);
+
+  const toggleFullscreen = () => {
+    if (typeof document === 'undefined') return;
+    if (!document.fullscreenElement) {
+      void document.documentElement.requestFullscreen?.().catch(() => {
+        // 일부 모바일 브라우저(iOS Safari 등)는 전체화면 API 미지원
+      });
+    } else {
+      void document.exitFullscreen?.().catch(() => {
+        // ignore
+      });
+    }
+  };
 
   // 선택된 테마 곡 재생 및 음소거 연동
   useEffect(() => {
@@ -163,16 +184,19 @@ export function GameView() {
         userSelect: 'none',
       }}
     >
-      {/* 1. 슬림 옵시디언-블록 상단 커맨드 헤더 */}
+      {/* 1. 슬림 옵시디언-블록 상단 커맨드 헤더 (모바일 가로 스와이프·안전 영역 지원) */}
       <header
+        className="hide-scrollbar"
         style={{
-          height: '56px',
+          height: isCompactViewport ? '46px' : '56px',
           flexShrink: 0,
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          gap: '10px',
-          padding: '0 14px',
+          gap: isCompactViewport ? '6px' : '10px',
+          padding: isCompactViewport
+            ? '0 max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left))'
+            : '0 14px',
           backgroundColor: '#1C1C24',
           borderBottom: '3px solid #09090D',
           boxShadow: 'inset 0 2px 0 #343444, 0 4px 12px rgba(0, 0, 0, 0.75)',
@@ -183,14 +207,14 @@ export function GameView() {
         }}
       >
         {/* 좌측: 로비 복귀 & 현재 관문 타이틀 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: isCompactViewport ? '8px' : '14px' }}>
           <button
             type="button"
             className="btn-obsidian"
             onClick={() => setAppView('LOBBY')}
             style={{
-              padding: '6px 11px',
-              fontSize: '0.78rem',
+              padding: isCompactViewport ? '5px 8px' : '6px 11px',
+              fontSize: '0.76rem',
               color: '#B5AEA0',
             }}
           >
@@ -200,28 +224,32 @@ export function GameView() {
             로비
           </button>
 
-          <span style={{ width: '1px', height: '24px', backgroundColor: 'rgba(185, 154, 94, 0.2)' }} />
+          {!isCompactViewport && (
+            <>
+              <span style={{ width: '1px', height: '24px', backgroundColor: 'rgba(185, 154, 94, 0.2)' }} />
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <AppIcon size={28} variant="favicon" />
-            <span
-              className="font-cinzel tabular-nums"
-              style={{
-                fontSize: '0.72rem',
-                fontWeight: 700,
-                letterSpacing: '0.13em',
-                color: '#C8A86B',
-              }}
-            >
-              {APP_NAME} · {APP_VERSION_LABEL}
-            </span>
-            <span
-              className="font-serif-kr"
-              style={{ fontSize: '0.98rem', fontWeight: 700, color: '#F5F1E8' }}
-            >
-              {currentStage.stageTitle}
-            </span>
-          </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <AppIcon size={28} variant="favicon" />
+                <span
+                  className="font-cinzel tabular-nums"
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.13em',
+                    color: '#C8A86B',
+                  }}
+                >
+                  {APP_NAME} · {APP_VERSION_LABEL}
+                </span>
+                <span
+                  className="font-serif-kr"
+                  style={{ fontSize: '0.98rem', fontWeight: 700, color: '#F5F1E8' }}
+                >
+                  {currentStage.stageTitle}
+                </span>
+              </div>
+            </>
+          )}
         </div>
 
         {/* 우측: 진행 게이지 & 미니멀 액션 독 */}
@@ -440,7 +468,7 @@ export function GameView() {
               isExitRoomUnlocked
                 ? '열쇠로 ⑫ 황실 봉인 출구실 방문이 열렸습니다! 내부 탈출 출구를 이용하세요.'
                 : hasKey
-                ? '열쇠 확보 완료 — 남쪽 ⑫ 황실 봉인 출구실(24m×22m) 문 앞에서 [V] 키로 잠금을 해제하세요.'
+                ? '열쇠 확보 완료 — [⑫ 황실 봉인 출구실] 문 앞에서 [V] 키로 잠금을 해제하세요.'
                 : '심층 도서관 협소한 틈새에서 인양 도구로 열쇠를 건져 ⑫ 봉인 출구실을 여세요.'
             }
           >
@@ -668,6 +696,22 @@ export function GameView() {
             )}
           </div>
 
+          {typeof document !== 'undefined' && Boolean(document.documentElement.requestFullscreen) && (
+            <button
+              type="button"
+              className="btn-obsidian"
+              onClick={toggleFullscreen}
+              title={isFullscreen ? '전체화면 종료' : '전체화면으로 넓게 보기 (모바일 추천)'}
+              style={{
+                padding: '6px 9px',
+                fontSize: '0.76rem',
+                color: isFullscreen ? '#9AE6B4' : '#C8A86B',
+              }}
+            >
+              {isFullscreen ? '⤡' : '⛶'}
+            </button>
+          )}
+
           <button
             type="button"
             className="btn-obsidian"
@@ -695,13 +739,13 @@ export function GameView() {
         </div>
       </header>
 
-      {/* 2. 풀블리드 2.5D 미궁 게임 뷰포트 */}
+      {/* 2. 풀블리드 2.5D/1인칭 미궁 게임 뷰포트 */}
       <main
         style={{
           flex: 1,
           position: 'relative',
           width: '100%',
-          height: 'calc(100dvh - 56px)',
+          height: isCompactViewport ? 'calc(100dvh - 46px)' : 'calc(100dvh - 56px)',
           overflow: 'hidden',
         }}
       >

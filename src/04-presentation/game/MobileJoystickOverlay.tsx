@@ -24,9 +24,11 @@ const AUTO_SPRINT_THRESHOLD = 0.82;
 export function MobileJoystickOverlay({
   isCompactViewport = false,
 }: MobileJoystickOverlayProps = {}) {
-  const stickRadiusPx = isCompactViewport ? 39 : 46;
-  const stickBaseSizePx = isCompactViewport ? 114 : 132;
-  const stickKnobSizePx = isCompactViewport ? 48 : 54;
+  const isTightScreen =
+    isCompactViewport || (typeof window !== 'undefined' && window.innerHeight <= 500);
+  const stickRadiusPx = isTightScreen ? 37 : 46;
+  const stickBaseSizePx = isTightScreen ? 108 : 132;
+  const stickKnobSizePx = isTightScreen ? 46 : 54;
   const activeModal = useGameStore((s) => s.activeModal);
   const isPlayerDead = useGameStore((s) => s.isPlayerDead);
   const nearbyInteractive = useGameStore((s) => s.nearbyInteractive);
@@ -40,6 +42,8 @@ export function MobileJoystickOverlay({
   const canDashByStamina = useGameStore((s) => s.stamina >= 15);
   const hidingWardrobeId = useGameStore((s) => s.hidingWardrobeId);
   const isMuted = useGameStore((s) => s.isMuted);
+  const selectedHotbarIndex = useGameStore((s) => s.selectedHotbarIndex);
+  const coopStatus = useGameStore((s) => s.coopStatus);
   const ownsWalsun = useGameStore((s) =>
     Boolean(s.session?.inventory.some((i) => i.itemType === 'SECRET_REWARD'))
   );
@@ -57,6 +61,8 @@ export function MobileJoystickOverlay({
   const toggleCrouch = useGameStore((s) => s.toggleCrouch);
   const toggleCameraMode = useGameStore((s) => s.toggleCameraMode);
   const toggleMapExpanded = useGameStore((s) => s.toggleMapExpanded);
+  const selectHotbarSlot = useGameStore((s) => s.selectHotbarSlot);
+  const sendCoopPing = useGameStore((s) => s.sendCoopPing);
   const openModal = useGameStore((s) => s.openModal);
   const openWorkbenchWithItem = useGameStore((s) => s.openWorkbenchWithItem);
   const exitWardrobe = useGameStore((s) => s.exitWardrobe);
@@ -469,8 +475,45 @@ export function MobileJoystickOverlay({
           </div>
         )}
 
-        {/* 상단 보조 액션 칩 (왈순 차기/소환 / 시점 / 지도 / 제작대 / 제단) */}
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: isLeftHanded ? 'flex-start' : 'flex-end' }}>
+        {/* 상단 보조 액션 칩 (2P 핑 / 등불 / 왈순 / 시점 / 지도 / 제작대 / 제단) */}
+        <div
+          style={{
+            display: 'flex',
+            gap: '5px',
+            flexWrap: 'wrap',
+            maxWidth: '230px',
+            justifyContent: isLeftHanded ? 'flex-start' : 'flex-end',
+          }}
+        >
+          {coopStatus === 'CONNECTED' && (
+            <button
+              type="button"
+              onClick={() => sendCoopPing()}
+              style={{
+                ...chipBtnStyle,
+                borderColor: 'rgba(99, 179, 237, 0.72)',
+                backgroundColor: 'rgba(20, 44, 72, 0.9)',
+                color: '#90CDF4',
+              }}
+              title="동료에게 현재 위치 핑 전송"
+            >
+              📍 핑
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => selectHotbarSlot(selectedHotbarIndex === 1 ? 0 : 1)}
+            style={{
+              ...chipBtnStyle,
+              borderColor: selectedHotbarIndex === 1 ? '#FAF089' : 'rgba(185, 154, 94, 0.4)',
+              backgroundColor:
+                selectedHotbarIndex === 1 ? 'rgba(64, 52, 20, 0.92)' : 'rgba(18, 18, 26, 0.86)',
+              color: selectedHotbarIndex === 1 ? '#FFF3C4' : '#D4CFC3',
+            }}
+            title="황동 등불 들기/내리기 [2]"
+          >
+            {selectedHotbarIndex === 1 ? '🏮 등불ON' : '🏮 등불'}
+          </button>
           {ownsWalsun && (
             <button
               type="button"

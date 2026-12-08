@@ -36,6 +36,7 @@ import { LocalProgressRepository } from '../../03-infrastructure/database/LocalP
 
 import {
   spawnStageObjectsUseCase,
+  generateRandomLayoutSeed,
   distanceToRectMeters,
   isPlayerNearWorkbench,
   isPlayerNearAltar,
@@ -80,6 +81,7 @@ import {
 } from '../../04-presentation/audio/SoundService';
 import {
   coopTransport,
+  deriveLayoutSeedFromRoomCode,
   normalizeRoomCode,
   type CoopPingData,
   type CoopPlayerProfile,
@@ -124,6 +126,7 @@ function scheduleNotificationAutoHide(
 let lastLowArchHintAt = 0;
 let cachedMonsterNavGrid: MonsterNavGrid | null = null;
 let cachedMonsterNavUnlocked = false;
+let cachedMonsterNavSecretUnlocked = false;
 let lastGlitchPulseSoundAt = 0;
 let lastPlayerSample: { x: number; y: number; at: number } | null = null;
 let latestNoiseEvent: NoiseEvent | null = null;
@@ -465,7 +468,8 @@ export interface GameState {
     learnerName: string,
     gender: CharacterGender,
     difficulty: GameDifficulty,
-    outfit?: Partial<CharacterOutfit>
+    outfit?: Partial<CharacterOutfit>,
+    layoutSeed?: number
   ) => Promise<void>;
   loadSavedGame: () => Promise<boolean>;
   updateCharacterOutfit: (patch: Partial<CharacterOutfit>) => void;
@@ -475,7 +479,7 @@ export interface GameState {
     difficulty?: GameDifficulty;
   }) => void;
   randomizeCharacterOutfit: () => void;
-  selectStage: (stageNumber: number) => void;
+  selectStage: (stageNumber: number, forcedLayoutSeed?: number) => void;
   setAppView: (view: AppView) => void;
   openModal: (modal: ModalType) => void;
   openWorkbenchWithItem: (itemId: string | null) => void;
@@ -513,6 +517,7 @@ export interface GameState {
   coopRole: CoopRole;
   coopStatus: CoopStatus;
   coopRoomCode: string | null;
+  coopLayoutSeed: number | null;
   coopTransportKind: CoopTransportKind;
   coopError: string | null;
   remotePartner: RemotePartnerState | null;
@@ -707,18 +712,19 @@ export const useGameStore = create<GameState>((rawSet, get) => {
   coopRole: 'NONE',
   coopStatus: 'IDLE',
   coopRoomCode: null,
+  coopLayoutSeed: null,
   coopTransportKind: null,
   coopError: null,
   remotePartner: null,
   coopPings: [],
 
-  initNewGame: async (learnerName, gender, difficulty, outfit) => {
+  initNewGame: async (learnerName, gender, difficulty, outfit, layoutSeed) => {
     const resolvedOutfit = resolveCharacterOutfit(outfit ?? get().selectedOutfit);
     const session = createNewSession(learnerName, gender, difficulty, resolvedOutfit);
     session.unlockedStageMax = 10;
 
     set({ session, selectedOutfit: resolvedOutfit });
-    get().selectStage(1);
+    get().selectStage(1, layoutSeed);
     void progressRepo.saveSession(session);
   },
 
@@ -771,7 +777,7 @@ export const useGameStore = create<GameState>((rawSet, get) => {
     get().updateCharacterOutfit(randomOutfit);
   },
 
-  selectStage: (_stageNumber) => {
+  selectStage: (_stageNumber, forcedLayoutSeed) => {
     const stage = STAGES_SEED[0];
     const stageId = stage.stageId; // 'STAGE_01' (10대 시대 통합 스테이지)
     const objects = ALL_STAGE_OBJECTS[stageId] || [];
@@ -781,9 +787,17 @@ export const useGameStore = create<GameState>((rawSet, get) => {
 
     const scrollName = getRecipeScrollName(recipe);
 
-    const session = get().session;
+    const st = get();
+    const session = st.session;
     const activeDifficulty = normalizeDifficulty(session?.difficulty);
     const diffCfg = getDifficultyConfig(activeDifficulty);
+    // 2인 협동 모드에서는 방장과 게스트가 항상 100% 동일한 방 배치를 생성하도록 방번호/공유 시드 강제 적용
+    const layoutSeed =
+      forcedLayoutSeed !== undefined
+        ? forcedLayoutSeed >>> 0
+        : st.coopRole !== 'NONE' && st.coopRoomCode
+        ? (st.coopLayoutSeed ?? deriveLayoutSeedFromRoomCode(st.coopRoomCode)) >>> 0
+        : generateRandomLayoutSeed(st.roomLayout?.layoutSeed);
 
     const layout = spawnStageObjectsUseCase.execute({
       stageId,
@@ -796,10 +810,12 @@ export const useGameStore = create<GameState>((rawSet, get) => {
       craftedToolName: recipe.craftedToolName,
       minDistanceMeters: stage.keyMinDistanceMeters,
       difficulty: activeDifficulty,
+      layoutSeed,
     });
 
-    cachedMonsterNavGrid = buildMonsterNavGrid(layout, false);
+    cachedMonsterNavGrid = buildMonsterNavGrid(layout, false, false);
     cachedMonsterNavUnlocked = false;
+    cachedMonsterNavSecretUnlocked = false;
     lastGlitchPulseSoundAt = 0;
     lastPlayerSample = { x: layout.playerSpawn.x, y: layout.playerSpawn.y, at: Date.now() };
     latestNoiseEvent = null;
@@ -855,8 +871,12 @@ export const useGameStore = create<GameState>((rawSet, get) => {
         )
       : 999;
 
+    const s26Room = layout.rooms.find((r) => r.id === 'ROOM_SECRET_26');
+    const s26DefaultX = s26Room ? Math.round((s26Room.x + s26Room.w * 0.5) * 10) / 10 : 143.5;
+    const s26DefaultY = s26Room ? Math.round((s26Room.y + s26Room.h * 0.5) * 10) / 10 : 153.6;
+
     let entryNotification =
-      '🏛️ [10대 시대 통합 황실 대미궁] 입장! 원목·광맥·토기·단축 벽돌을 채굴[R]하고 결정으로 곡괭이[G]·등불[H]·탐색 레이더[T]를 활용하세요!';
+      '🏛️ [10대 시대 통합 대미궁] 입장! 모든 방과 아이템 위치가 새롭게 무작위 재배치되었습니다. 미궁을 탐험해 단서를 찾으세요!';
     if (activeDifficulty === 'EASY') {
       entryNotification =
         '☀️ [쉬움 모드] 수장고 전체 조명이 환하게 켜졌습니다! 편안하게 미궁을 탐색하고 유물을 수집하세요.';
@@ -936,12 +956,12 @@ export const useGameStore = create<GameState>((rawSet, get) => {
           (i) => i.itemId === SECRET_ROOM_26_REWARD_ID || i.itemType === 'SECRET_REWARD'
         )
           ? layout.playerSpawn.x + 1.8
-          : 143.5,
+          : s26DefaultX,
         y: session?.inventory.some(
           (i) => i.itemId === SECRET_ROOM_26_REWARD_ID || i.itemType === 'SECRET_REWARD'
         )
           ? layout.playerSpawn.y
-          : 153.6,
+          : s26DefaultY,
         z: 0,
         vx: 0,
         vy: 0,
@@ -1843,12 +1863,14 @@ export const useGameStore = create<GameState>((rawSet, get) => {
   },
 
   retryAfterDeath: () => {
-    const { session, currentStage } = get();
+    const { session, currentStage, coopRole, roomLayout, coopLayoutSeed } = get();
     if (!session || !currentStage) {
       set({ currentView: 'LOBBY', activeModal: 'NONE', isPlayerDead: false });
       return;
     }
-    get().selectStage(1);
+    const preservedSeed =
+      coopRole !== 'NONE' ? (coopLayoutSeed ?? roomLayout?.layoutSeed) : undefined;
+    get().selectStage(1, preservedSeed);
   },
 
   stepMonsterAI: (dtSeconds: number) => {
@@ -1863,6 +1885,7 @@ export const useGameStore = create<GameState>((rawSet, get) => {
       lastPickaxeSwingAt,
       litBrazierIds,
       isExitRoomUnlocked,
+      isSecretRoom26Unlocked,
       hidingWardrobeId,
       isPlayerDead,
       playerHp,
@@ -1935,9 +1958,18 @@ export const useGameStore = create<GameState>((rawSet, get) => {
       return;
     }
 
-    if (!cachedMonsterNavGrid || cachedMonsterNavUnlocked !== isExitRoomUnlocked) {
-      cachedMonsterNavGrid = buildMonsterNavGrid(roomLayout, isExitRoomUnlocked);
+    if (
+      !cachedMonsterNavGrid ||
+      cachedMonsterNavUnlocked !== isExitRoomUnlocked ||
+      cachedMonsterNavSecretUnlocked !== isSecretRoom26Unlocked
+    ) {
+      cachedMonsterNavGrid = buildMonsterNavGrid(
+        roomLayout,
+        isExitRoomUnlocked,
+        isSecretRoom26Unlocked
+      );
       cachedMonsterNavUnlocked = isExitRoomUnlocked;
+      cachedMonsterNavSecretUnlocked = isSecretRoom26Unlocked;
     }
 
     const now = Date.now();
@@ -2003,6 +2035,7 @@ export const useGameStore = create<GameState>((rawSet, get) => {
       roomLayout,
       navGrid: cachedMonsterNavGrid,
       isExitRoomUnlocked,
+      isSecretRoom26Unlocked,
       lanterns,
       baseSpeed: diffCfg.monsterSpeed,
       fleeSpeed: diffCfg.monsterFleeSpeed,
@@ -3612,7 +3645,7 @@ export const useGameStore = create<GameState>((rawSet, get) => {
       set({
         session: cloneSession(session),
         activeRecipe: { ...activeRecipe },
-        notificationMessage: `${res.message} 이제 남쪽 [황실 봉인 출구실]의 잠긴 문을 열쇠로 여세요!`,
+        notificationMessage: `${res.message} 이제 [⑫ 황실 봉인 출구실]의 잠긴 문을 열쇠로 여세요!`,
       });
     } else {
       set({ notificationMessage: res.message });
@@ -3668,7 +3701,7 @@ export const useGameStore = create<GameState>((rawSet, get) => {
     } else if (res.isFullyCorrect) {
       if (!isMuted) soundService.playQuizCorrect();
       const tailoredMsg = isExitRoomUnlocked
-        ? '✨ 제단 10칸 복원 완료! 이미 개방된 남쪽 [황실 봉인 출구실] 안의 출구로 들어가 탈출하세요!'
+        ? '✨ 제단 10칸 복원 완료! 이미 개방된 [⑫ 황실 봉인 출구실] 안의 출구로 들어가 탈출하세요!'
         : res.message;
       set({
         session: nextSession,
@@ -4242,14 +4275,28 @@ export const useGameStore = create<GameState>((rawSet, get) => {
   },
 
   restartUnifiedRun: () => {
-    const { session } = get();
+    const { session, coopRole, roomLayout, coopLayoutSeed } = get();
     if (session) {
       session.inventory = [];
       session.currentStageNumber = 1;
       progressRepo.saveSession(session);
       set({ session: cloneSession(session) });
     }
-    get().selectStage(1);
+    if (coopRole === 'HOST') {
+      const nextSeed = generateRandomLayoutSeed(roomLayout?.layoutSeed);
+      set({ coopLayoutSeed: nextSeed });
+      get().selectStage(1, nextSeed);
+      const snap = buildCoopSnapshotFromState(get());
+      lastCoopWorldSigSent = computeCoopWorldSignature(snap);
+      coopTransport.send({
+        type: 'START_GAME',
+        difficulty: normalizeDifficulty(session?.difficulty),
+        layoutSeed: nextSeed,
+        worldSnapshot: snap,
+      });
+      return;
+    }
+    get().selectStage(1, coopRole === 'GUEST' ? (coopLayoutSeed ?? roomLayout?.layoutSeed) : undefined);
   },
 
   setBgmTrack: (trackId) => {
@@ -4342,6 +4389,7 @@ export const useGameStore = create<GameState>((rawSet, get) => {
               coopTransport.send({
                 type: 'START_GAME',
                 difficulty: normalizeDifficulty(st.session.difficulty),
+                layoutSeed: st.roomLayout?.layoutSeed,
                 worldSnapshot: snap,
               });
             }
@@ -4350,6 +4398,17 @@ export const useGameStore = create<GameState>((rawSet, get) => {
 
           if (packet.type === 'START_GAME') {
             if (st.coopRole === 'GUEST') {
+              const targetSeed =
+                packet.layoutSeed !== undefined
+                  ? packet.layoutSeed >>> 0
+                  : packet.worldSnapshot?.layoutSeed !== undefined
+                  ? packet.worldSnapshot.layoutSeed >>> 0
+                  : st.coopRoomCode
+                  ? deriveLayoutSeedFromRoomCode(st.coopRoomCode)
+                  : undefined;
+              if (targetSeed !== undefined) {
+                set({ coopLayoutSeed: targetSeed });
+              }
               const prof = latestCoopProfile ?? {
                 name: st.session?.learnerName ?? '동료 기록관',
                 gender: st.session?.characterGender ?? 'FEMALE',
@@ -4357,13 +4416,19 @@ export const useGameStore = create<GameState>((rawSet, get) => {
                 difficulty: packet.difficulty,
               };
               void st
-                .initNewGame(prof.name, prof.gender, packet.difficulty, prof.outfit)
+                .initNewGame(
+                  prof.name,
+                  prof.gender,
+                  packet.difficulty,
+                  prof.outfit,
+                  targetSeed
+                )
                 .then(() => {
                   if (packet.worldSnapshot) {
                     applyCoopSnapshotToStore(packet.worldSnapshot, get, set);
                   }
                   set({
-                    notificationMessage: `🚀 방장이 2인 협동 탐험을 시작했습니다! (방번호 ${get().coopRoomCode ?? ''})`,
+                    notificationMessage: `🚀 방장과 동일한 수장고 방 배치로 2인 협동 탐험을 시작했습니다! (방번호 ${get().coopRoomCode ?? ''})`,
                   });
                 });
             }
@@ -4423,10 +4488,12 @@ export const useGameStore = create<GameState>((rawSet, get) => {
 
     ensureBound();
     const code = coopTransport.createRoom(profile, requestedCode);
+    const sharedSeed = deriveLayoutSeedFromRoomCode(code);
     lastCoopWorldSigSent = '';
     set({
       coopRole: 'HOST',
       coopRoomCode: code,
+      coopLayoutSeed: sharedSeed,
       coopStatus: 'CREATING',
       coopTransportKind: null,
       coopError: null,
@@ -4445,10 +4512,12 @@ export const useGameStore = create<GameState>((rawSet, get) => {
       coopTransport.disconnect(false);
     }
     const cleanCode = normalizeRoomCode(roomCode);
+    const sharedSeed = cleanCode.length === 6 ? deriveLayoutSeedFromRoomCode(cleanCode) : null;
     lastCoopWorldSigSent = '';
     set({
       coopRole: 'GUEST',
       coopRoomCode: cleanCode || null,
+      coopLayoutSeed: sharedSeed,
       coopStatus: 'CONNECTING',
       coopTransportKind: null,
       coopError: null,
@@ -4457,7 +4526,7 @@ export const useGameStore = create<GameState>((rawSet, get) => {
     });
     const ok = coopTransport.joinRoom(cleanCode, profile);
     if (!ok) {
-      set({ coopRole: 'NONE' });
+      set({ coopRole: 'NONE', coopLayoutSeed: null });
     }
     return ok;
   },
@@ -4470,6 +4539,7 @@ export const useGameStore = create<GameState>((rawSet, get) => {
       coopRole: 'NONE',
       coopStatus: 'IDLE',
       coopRoomCode: null,
+      coopLayoutSeed: null,
       coopTransportKind: null,
       coopError: null,
       remotePartner: null,
@@ -4479,16 +4549,28 @@ export const useGameStore = create<GameState>((rawSet, get) => {
 
   startCoopGameAsHost: async (profile) => {
     latestCoopProfile = profile;
-    await get().initNewGame(profile.name, profile.gender, profile.difficulty, profile.outfit);
+    const roomCode = get().coopRoomCode;
+    const sharedSeed =
+      get().coopLayoutSeed ??
+      (roomCode ? deriveLayoutSeedFromRoomCode(roomCode) : generateRandomLayoutSeed());
+    set({ coopLayoutSeed: sharedSeed });
+    await get().initNewGame(
+      profile.name,
+      profile.gender,
+      profile.difficulty,
+      profile.outfit,
+      sharedSeed
+    );
     const snap = buildCoopSnapshotFromState(get());
     lastCoopWorldSigSent = computeCoopWorldSignature(snap);
     coopTransport.send({
       type: 'START_GAME',
       difficulty: profile.difficulty,
+      layoutSeed: sharedSeed,
       worldSnapshot: snap,
     });
     set({
-      notificationMessage: `🚀 2인 협동 탐험 시작! (방번호 ${get().coopRoomCode ?? ''}) — [P] 키로 동료에게 위치 핑을 보낼 수 있습니다.`,
+      notificationMessage: `🚀 2인 협동 탐험 시작! 두 플레이어 모두 동일한 방 배치로 입장합니다. (방번호 ${roomCode ?? ''})`,
     });
   },
 
@@ -4604,6 +4686,7 @@ function buildCoopSnapshotFromState(st: GameState): CoopWorldSnapshot {
     }
   }
   return {
+    layoutSeed: st.roomLayout?.layoutSeed,
     collectedObjectIds,
     blockHpByObjectId,
     litBrazierIds: [...st.litBrazierIds],
@@ -4620,6 +4703,7 @@ function buildCoopSnapshotFromState(st: GameState): CoopWorldSnapshot {
 function computeCoopWorldSignature(snap: CoopWorldSnapshot): string {
   const hpSum = Object.values(snap.blockHpByObjectId).reduce((acc, v) => acc + v, 0);
   return [
+    snap.layoutSeed ?? 0,
     snap.collectedObjectIds.length,
     hpSum,
     snap.litBrazierIds.length,
@@ -4638,11 +4722,23 @@ function applyCoopSnapshotToStore(
   get: () => GameState,
   set: (partial: Partial<GameState>) => void
 ): void {
-  const st = get();
+  let st = get();
   if (!st.roomLayout || !st.session) return;
 
   applyingRemoteCoopWorld = true;
   try {
+    // 방 시드가 방장과 조금이라도 다르면 즉시 방장 시드로 15개 방 구조를 동일하게 재동기화!
+    if (
+      st.coopRole === 'GUEST' &&
+      snapshot.layoutSeed !== undefined &&
+      st.roomLayout.layoutSeed !== (snapshot.layoutSeed >>> 0)
+    ) {
+      const hostSeed = snapshot.layoutSeed >>> 0;
+      set({ coopLayoutSeed: hostSeed });
+      st.selectStage(1, hostSeed);
+      st = get();
+      if (!st.roomLayout || !st.session) return;
+    }
     const collectedSet = new Set(snapshot.collectedObjectIds);
     for (const obj of st.roomLayout.placedObjects) {
       if (collectedSet.has(obj.id)) {

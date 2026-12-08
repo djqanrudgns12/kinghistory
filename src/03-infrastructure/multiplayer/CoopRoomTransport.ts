@@ -40,6 +40,7 @@ export interface RemotePartnerState {
 }
 
 export interface CoopWorldSnapshot {
+  layoutSeed?: number;
   collectedObjectIds: string[];
   blockHpByObjectId: Record<string, number>;
   litBrazierIds: string[];
@@ -68,6 +69,7 @@ export type CoopPacket =
   | {
       type: 'START_GAME';
       difficulty: GameDifficulty;
+      layoutSeed?: number;
       worldSnapshot?: CoopWorldSnapshot;
     }
   | {
@@ -121,6 +123,22 @@ export function normalizeRoomCode(raw: string): string {
   return raw.replace(/\D/g, '').slice(0, 6);
 }
 
+/**
+ * 6자리 방번호로부터 2인 협동 전용 결정론적 맵 시드 생성 (FNV-1a 32-bit)
+ * — 방장과 게스트가 같은 방번호를 공유하면 어느 경로로 입장해도 15개 방·가구·문·유물 배치가 100% 동일하게 생성됨
+ */
+export function deriveLayoutSeedFromRoomCode(roomCode: string): number {
+  const clean = normalizeRoomCode(roomCode) || '000000';
+  let hash = 0x811c9dc5;
+  const input = `kinghistory-room-${clean}`;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  const seed = hash >>> 0;
+  return seed === 0 ? 0x6d2b79f5 : seed;
+}
+
 function makeSenderId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -129,6 +147,9 @@ const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
 export class CoopRoomTransport {
@@ -569,7 +590,8 @@ export class CoopRoomTransport {
     this.heartbeatIntervalId = window.setInterval(() => {
       if (this.destroyed || !this.connected) return;
       this.send({ type: 'HEARTBEAT', at: Date.now() });
-      if (Date.now() - this.lastRemoteActivityAt > 9500) {
+      // 모바일 백그라운드 전환·스크롤 지연에도 쉽게 끊기지 않도록 16초 유예
+      if (Date.now() - this.lastRemoteActivityAt > 16000) {
         this.handleRemoteLost('동료 탐험가로부터 응답이 없어 연결이 종료되었습니다.');
       }
     }, 2500);

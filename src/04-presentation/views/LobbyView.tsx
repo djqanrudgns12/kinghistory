@@ -38,6 +38,7 @@ export function LobbyView() {
   const coopRole = useGameStore((s) => s.coopRole);
   const coopStatus = useGameStore((s) => s.coopStatus);
   const coopRoomCode = useGameStore((s) => s.coopRoomCode);
+  const coopLayoutSeed = useGameStore((s) => s.coopLayoutSeed);
   const coopTransportKind = useGameStore((s) => s.coopTransportKind);
   const coopError = useGameStore((s) => s.coopError);
   const remotePartner = useGameStore((s) => s.remotePartner);
@@ -89,23 +90,51 @@ export function LobbyView() {
     });
   };
 
+  const handleShareRoomInvite = () => {
+    if (!coopRoomCode) return;
+    const shareUrl = `${window.location.origin}${window.location.pathname}?room=${coopRoomCode}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      void navigator
+        .share({
+          title: `${APP_NAME} · 2인 협동 초대`,
+          text: `방번호 [${coopRoomCode}] 로 들어와서 같이 수장고 탈출하자!`,
+          url: shareUrl,
+        })
+        .catch(() => {
+          handleCopyRoomCode('LINK');
+        });
+      return;
+    }
+    handleCopyRoomCode('LINK');
+  };
+
   const formattedRoomCode = coopRoomCode
     ? `${coopRoomCode.slice(0, 3)} ${coopRoomCode.slice(3)}`
     : '';
 
   const handleStart = () => {
+    if (coopRole === 'HOST') {
+      void startCoopGameAsHost(buildCoopProfile());
+      return;
+    }
     const finalName = name.trim() || '역사 기록관';
-    void initNewGame(finalName, gender, difficulty, selectedOutfit);
+    const forcedSeed = coopRole === 'GUEST' && coopLayoutSeed !== null ? coopLayoutSeed : undefined;
+    void initNewGame(finalName, gender, difficulty, selectedOutfit, forcedSeed);
   };
 
   const handleEnterOrStart = () => {
+    if (coopRole === 'HOST') {
+      void startCoopGameAsHost(buildCoopProfile());
+      return;
+    }
     if (session) {
       updateCharacterProfile({
         learnerName: name.trim() || session.learnerName,
         characterGender: gender,
         difficulty,
       });
-      selectStage(1);
+      const forcedSeed = coopRole === 'GUEST' && coopLayoutSeed !== null ? coopLayoutSeed : undefined;
+      selectStage(1, forcedSeed);
     } else {
       handleStart();
     }
@@ -117,12 +146,13 @@ export function LobbyView() {
     <div
       className="vault-bg"
       style={{
-        minHeight: '100vh',
+        minHeight: '100dvh',
         color: '#F4F0E8',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        padding: '44px 24px 64px',
+        padding:
+          'max(20px, env(safe-area-inset-top)) clamp(12px, 3vw, 24px) max(48px, env(safe-area-inset-bottom))',
         boxSizing: 'border-box',
       }}
     >
@@ -213,8 +243,8 @@ export function LobbyView() {
           width: '100%',
           maxWidth: '1180px',
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
-          gap: '28px',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 330px), 1fr))',
+          gap: 'clamp(16px, 3vw, 28px)',
           alignItems: 'start',
         }}
       >
@@ -223,10 +253,10 @@ export function LobbyView() {
           className="vault-panel vault-panel-ornate"
           style={{
             borderRadius: '10px',
-            padding: '30px 28px',
+            padding: 'clamp(18px, 3.5vw, 30px) clamp(14px, 3vw, 28px)',
             display: 'flex',
             flexDirection: 'column',
-            gap: '22px',
+            gap: '20px',
           }}
         >
           <div
@@ -865,6 +895,7 @@ export function LobbyView() {
                     alignItems: 'center',
                     gap: '8px',
                     marginTop: '2px',
+                    flexWrap: 'wrap',
                   }}
                 >
                   <input
@@ -881,11 +912,13 @@ export function LobbyView() {
                     }}
                     placeholder="방번호 6자리 입력 (예: 482913)"
                     style={{
-                      flex: 1,
-                      letterSpacing: '0.22em',
+                      flex: '1 1 180px',
+                      minWidth: 0,
+                      letterSpacing: '0.2em',
                       fontWeight: 800,
-                      fontSize: '0.98rem',
+                      fontSize: '1rem',
                       textAlign: 'center',
+                      minHeight: '44px',
                     }}
                   />
                   <button
@@ -895,6 +928,7 @@ export function LobbyView() {
                     disabled={joinCodeInput.length !== 6}
                     style={{
                       padding: '11px 16px',
+                      minHeight: '44px',
                       fontSize: '0.86rem',
                       fontWeight: 700,
                       color: joinCodeInput.length === 6 ? '#9AE6B4' : '#7D776B',
@@ -902,6 +936,7 @@ export function LobbyView() {
                         joinCodeInput.length === 6 ? 'rgba(104, 211, 145, 0.65)' : undefined,
                       opacity: joinCodeInput.length === 6 ? 1 : 0.55,
                       whiteSpace: 'nowrap',
+                      flex: '0 0 auto',
                     }}
                   >
                     🚪 방 입장
@@ -958,7 +993,7 @@ export function LobbyView() {
                       type="button"
                       className="btn-obsidian"
                       onClick={() => handleCopyRoomCode('CODE')}
-                      style={{ padding: '6px 12px', fontSize: '0.76rem' }}
+                      style={{ padding: '7px 12px', minHeight: '36px', fontSize: '0.76rem' }}
                     >
                       {copiedLabel === 'CODE' ? '✓ 방번호 복사됨' : '📋 방번호 복사'}
                     </button>
@@ -966,9 +1001,17 @@ export function LobbyView() {
                       type="button"
                       className="btn-obsidian"
                       onClick={() => handleCopyRoomCode('LINK')}
-                      style={{ padding: '6px 12px', fontSize: '0.76rem', color: '#90CDF4' }}
+                      style={{ padding: '7px 12px', minHeight: '36px', fontSize: '0.76rem', color: '#90CDF4' }}
                     >
-                      {copiedLabel === 'LINK' ? '✓ 초대 링크 복사됨' : '🔗 초대 링크 복사'}
+                      {copiedLabel === 'LINK' ? '✓ 초대 링크 복사됨' : '🔗 초대 링크'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-obsidian"
+                      onClick={handleShareRoomInvite}
+                      style={{ padding: '7px 12px', minHeight: '36px', fontSize: '0.76rem', color: '#9AE6B4' }}
+                    >
+                      📤 바로 공유
                     </button>
                   </div>
                 </div>

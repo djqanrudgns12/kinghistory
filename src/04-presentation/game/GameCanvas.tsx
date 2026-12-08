@@ -1558,7 +1558,9 @@ export function GameCanvas() {
       const width = viewportSizeRef.current.w;
       const height = viewportSizeRef.current.h;
       const lockedNow = isPointerLockedRef.current;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // 모바일 좁은/터치 화면에서는 DPR을 1.5로 최적화해 1인칭 3D 프레임 속도 확보
+      const maxDpr = width <= 768 ? 1.5 : 2;
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
       if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
         canvas.width = Math.round(width * dpr);
@@ -2289,66 +2291,66 @@ export function GameCanvas() {
         const ay = Math.round(toScreenY(roomLayout.altarPos.y));
         ctx.save();
 
-        const aGlow = ctx.createRadialGradient(ax, ay, 10, ax, ay, 150);
+        const aGlow = ctx.createRadialGradient(ax, ay, 8, ax, ay, 115);
         aGlow.addColorStop(0, `rgba(205, 168, 98, ${(0.18 + pulse * 0.06).toFixed(3)})`);
         aGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
         ctx.fillStyle = aGlow;
-        ctx.fillRect(ax - 150, ay - 150, 300, 300);
+        ctx.fillRect(ax - 115, ay - 115, 230, 230);
 
         // 하부 흑요석 계단 블록 기단
         ctx.fillStyle = 'rgba(0,0,0,0.6)';
-        ctx.fillRect(ax - 134, ay - 32, 274, 76);
+        ctx.fillRect(ax - 102, ay - 24, 208, 56);
 
         ctx.fillStyle = '#181424';
         ctx.strokeStyle = '#8F7649';
         ctx.lineWidth = 2;
-        ctx.fillRect(ax - 136, ay - 38, 272, 76);
-        ctx.strokeRect(ax - 136, ay - 38, 272, 76);
+        ctx.fillRect(ax - 104, ay - 29, 208, 58);
+        ctx.strokeRect(ax - 104, ay - 29, 208, 58);
 
         // 내측 조각된 흑요석 상판
         ctx.fillStyle = '#241E34';
         ctx.strokeStyle = '#ECC94B';
-        ctx.lineWidth = 1.6;
-        ctx.fillRect(ax - 126, ay - 30, 252, 60);
-        ctx.strokeRect(ax - 126, ay - 30, 252, 60);
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(ax - 96, ay - 22, 192, 44);
+        ctx.strokeRect(ax - 96, ay - 22, 192, 44);
 
         // 좌우 네더랙/금블록 사각 화로(Block Braziers)
-        for (const side of [-110, 110]) {
+        for (const side of [-84, 84]) {
           ctx.fillStyle = '#3B2818';
           ctx.strokeStyle = '#ECC94B';
-          ctx.fillRect(ax + side - 8, ay - 8, 16, 16);
-          ctx.strokeRect(ax + side - 8, ay - 8, 16, 16);
+          ctx.fillRect(ax + side - 6, ay - 6, 12, 12);
+          ctx.strokeRect(ax + side - 6, ay - 6, 12, 12);
 
-          const flameSz = pulse > 0.5 ? 8 : 6;
+          const flameSz = pulse > 0.5 ? 6 : 4;
           ctx.fillStyle = '#ED8936';
-          ctx.fillRect(ax + side - 5, ay - 5, 10, 10);
+          ctx.fillRect(ax + side - 4, ay - 4, 8, 8);
           ctx.fillStyle = '#FAF089';
           ctx.fillRect(ax + side - flameSz / 2, ay - flameSz / 2, flameSz, flameSz);
         }
 
         // 10개 유물 봉안 블록 슬롯 (엔더 포털 프레임 감성의 사각 소켓)
-        const startX = ax - 92;
+        const startX = ax - 72.6;
         for (let i = 0; i < 10; i++) {
-          const sx = Math.round(startX + i * 19.2);
-          const sy = ay + 3;
+          const sx = Math.round(startX + i * 14.8);
+          const sy = ay + 2;
           const filled = altarSlots[i] !== null;
 
           ctx.fillStyle = filled ? '#276749' : '#12101B';
           ctx.strokeStyle = filled ? '#68D391' : '#74603E';
-          ctx.lineWidth = 1.5;
-          ctx.fillRect(sx, sy, 15, 16);
-          ctx.strokeRect(sx, sy, 15, 16);
+          ctx.lineWidth = 1.4;
+          ctx.fillRect(sx, sy, 12, 13);
+          ctx.strokeRect(sx, sy, 12, 13);
 
           if (filled) {
             ctx.fillStyle = '#9AE6B4';
-            ctx.fillRect(sx + 4, sy + 5, 7, 6);
+            ctx.fillRect(sx + 3, sy + 4, 6, 5);
           }
         }
 
-        ctx.font = '700 11px DungGeunMo, monospace';
+        ctx.font = '700 10px DungGeunMo, monospace';
         ctx.fillStyle = '#FFF3C4';
         ctx.textAlign = 'center';
-        ctx.fillText(`시대 복원 대제단  ·  봉안 ${occupiedCount} / 10 [V]`, ax, ay - 11);
+        ctx.fillText(`시대 복원 대제단  ·  봉안 ${occupiedCount} / 10 [V]`, ax, ay - 8);
         ctx.restore();
       }
 
@@ -4103,7 +4105,9 @@ export function GameCanvas() {
               : r.shortLabel.replace(/^[①-⑳]\s*/, '');
 
             if (isMapExpanded) {
-              const label = `${numStr} ${cleanShort}`;
+              const label = isUndiscoveredLandmarkRoom
+                ? '?? 미탐사 구역'
+                : `${numStr} ${cleanShort}`;
               const dimLabel = r.isLockedExitRoom
                 ? `${r.w}×${r.h}m · ${isExitRoomUnlocked ? '🔓개방' : '🔒열쇠문'}`
                 : `${r.w}×${r.h}m`;
@@ -4132,12 +4136,14 @@ export function GameCanvas() {
             } else {
               ctx.font = '700 8px Silkscreen, DungGeunMo, monospace';
               ctx.textAlign = 'center';
-              ctx.fillStyle = r.isLockedExitRoom
+              ctx.fillStyle = isUndiscoveredLandmarkRoom
+                ? '#969084'
+                : r.isLockedExitRoom
                 ? isExitRoomUnlocked
                   ? '#68D391'
                   : '#FAF089'
                 : 'rgba(229, 190, 103, 0.85)';
-              ctx.fillText(numStr, rcx, rcy + 3);
+              ctx.fillText(isUndiscoveredLandmarkRoom ? '??' : numStr, rcx, rcy + 3);
             }
           }
         }
@@ -4742,7 +4748,8 @@ export function GameCanvas() {
       mouseDragLookRef.current.pointerId = null;
       setIsDragLooking(false);
 
-      if (dragged < 6 && e.button === 0 && state.activeModal === 'NONE') {
+      const tapTolerancePx = e.pointerType === 'touch' ? 15 : 6;
+      if (dragged < tapTolerancePx && (e.pointerType === 'touch' || e.button === 0) && state.activeModal === 'NONE') {
         const rect = e.currentTarget.getBoundingClientRect();
         const localY = e.clientY - rect.top;
         const localX = e.clientX - rect.left;
